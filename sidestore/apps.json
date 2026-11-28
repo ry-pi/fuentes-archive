@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.1",
+          "buildVersion": "12",
+          "date": "2026-11-28T22:49:00Z",
+          "localizedDescription": "New app icon.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.1-12/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.0",
           "buildVersion": "11",
           "date": "2026-11-28T20:00:00Z",
