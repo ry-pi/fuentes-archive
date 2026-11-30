@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.4",
+          "buildVersion": "15",
+          "date": "2026-11-30T19:30:00Z",
+          "localizedDescription": "The debug test picks a short progressive Rumble file from the Videos tab. YouTube extraction falls back between local and remote. Settings rows sit in one group, and Theme is named Appearance.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.4-15/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.3",
           "buildVersion": "14",
           "date": "2026-11-30T13:30:00Z",

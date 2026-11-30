@@ -24,7 +24,7 @@ struct ThemeSettings: View {
             }
             .listRowBackground(Theme.card)
         }
-        .navigationTitle("Theme")
+        .navigationTitle("Appearance")
         .archiveChrome()
     }
 }

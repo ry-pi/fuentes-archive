@@ -1023,8 +1023,9 @@ final class AppModel: ObservableObject {
             YouTubeLog.append(url: raw, videoID: failure.videoID, stage: failure.stage.rawValue, message: failure.message)
             return .failure(LinkFetchError(message: failure.message))
         } catch {
-            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "streams", message: error.localizedDescription)
-            return .failure(LinkFetchError(message: error.localizedDescription))
+            let message = YouTubeErrors.describe(error)
+            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "streams", message: message)
+            return .failure(LinkFetchError(message: message))
         }
     }
 
@@ -1246,8 +1247,9 @@ final class AppModel: ObservableObject {
             YouTubeLog.append(url: raw, videoID: failure.videoID, stage: failure.stage.rawValue, message: failure.message)
             return failure.message
         } catch {
-            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "download", message: error.localizedDescription)
-            return error.localizedDescription
+            let message = YouTubeErrors.describe(error)
+            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "download", message: message)
+            return message
         }
     }
 }

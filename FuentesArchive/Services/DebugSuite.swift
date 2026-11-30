@@ -7,8 +7,25 @@ import UIKit
 enum DebugSamples {
     /// "Me at the zoo", about 19 seconds.
     static let youtubeID = "jNQXAC9IVRw"
-    /// A public Rumble watch page used only by the debug download. The step refuses files over 20 MB.
-    static let rumbleWatch = URL(string: "https://rumble.com/v7i5j76-nick-fuentes-on-the-alex-jones-show.html")!
+}
+
+enum RumbleSamplePick {
+    static let minimumBytes: Int64 = 10_000
+    static let maximumBytes: Int64 = 20_000_000
+
+    /// Smallest direct progressive MP4 whose known size is under the debug cap.
+    static func file(in variants: [Variant]) -> Variant? {
+        let files = variants.filter { variant in
+            variant.kind == "mp4"
+                && !variant.audioOnly
+                && !variant.timeline
+                && variant.height > 0
+                && DownloadOffers.isDirectFile(variant.url)
+                && variant.size >= minimumBytes
+                && variant.size <= maximumBytes
+        }
+        return files.min { $0.size < $1.size }
+    }
 }
 
 enum DebugReports {
@@ -160,11 +177,7 @@ final class DebugRun: ObservableObject {
                 return (false, error.localizedDescription)
             }
         case "background":
-            let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-            let required = ["com.local.fuentesarchive.refresh", "com.local.fuentesarchive.processing", "com.local.fuentesarchive.continued"]
-            let missing = required.filter { !allowed.contains($0) }
-            if missing.isEmpty { return (true, "All three background identifiers are registered in Info.plist.") }
-            return (false, "Missing \(missing.joined(separator: ", ")).")
+            return backgroundRegistration()
         default:
             return (false, "Unknown step.")
         }
@@ -189,10 +202,8 @@ final class DebugRun: ObservableObject {
         do {
             let remote: URL
             if rumble {
-                let variant = try await RumbleClient().resolve(watch: DebugSamples.rumbleWatch, capHeight: 360)
-                guard DownloadOffers.isDirectFile(variant.url), let url = URL(string: variant.url) else {
-                    return (false, "The Rumble sample is not one progressive file.")
-                }
+                let picked = await shortRumbleFile()
+                guard let url = picked.url else { return (false, picked.detail) }
                 remote = url
             } else {
                 let resolved = try await YouTubeArchive.resolve(raw: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", capHeight: 360)
@@ -206,8 +217,8 @@ final class DebugRun: ObservableObject {
             } else {
                 advertised = -1
             }
-            if rumble && (advertised < 10_000 || advertised > 20_000_000) {
-                return (false, "The fixed Rumble sample is not a short file, so it was not downloaded.")
+            if rumble && advertised > 0 && (advertised < RumbleSamplePick.minimumBytes || advertised > RumbleSamplePick.maximumBytes) {
+                return (false, "The chosen Rumble file is not under 20 MB, so it was not downloaded.")
             }
             if !rumble && advertised > 20_000_000 {
                 return (false, "Sample is larger than 20 MB, so it was not downloaded.")
@@ -225,7 +236,94 @@ final class DebugRun: ObservableObject {
             guard playable, duration > 0.5 else { return (false, "File is not playable.") }
             return (true, "\(Format.bytes(size)), \(Int(duration))s, deleted.")
         } catch {
-            return (false, error.localizedDescription)
+            let message: String
+            if let failure = error as? YouTubeArchive.Failure {
+                message = failure.message
+                if !rumble {
+                    YouTubeLog.append(url: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", videoID: failure.videoID.isEmpty ? DebugSamples.youtubeID : failure.videoID, stage: failure.stage.rawValue, message: message)
+                }
+            } else {
+                message = YouTubeErrors.describe(error)
+                if !rumble {
+                    YouTubeLog.append(url: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", videoID: DebugSamples.youtubeID, stage: "download", message: message)
+                }
+            }
+            return (false, message)
         }
+    }
+
+    /// Info.plist arrays sometimes fail a direct `[String]` cast. Read the key, then accept either bridge.
+    private static func infoStrings(_ key: String) -> (values: [String], problem: String?) {
+        guard let object = Bundle.main.object(forInfoDictionaryKey: key) else {
+            return ([], "\(key) is missing from the app Info.plist.")
+        }
+        if let values = object as? [String] {
+            return (values, nil)
+        }
+        if let values = object as? NSArray {
+            let strings = values.compactMap { $0 as? String }
+            if strings.count == values.count {
+                return (strings, nil)
+            }
+        }
+        return ([], "\(key) was \(String(describing: type(of: object))), not a list of strings.")
+    }
+
+    private static func backgroundRegistration() -> (ok: Bool, detail: String) {
+        let identifiers = infoStrings("BGTaskSchedulerPermittedIdentifiers")
+        if let problem = identifiers.problem { return (false, problem) }
+        let modes = infoStrings("UIBackgroundModes")
+        if let problem = modes.problem { return (false, problem) }
+        var required = [BackgroundScheduler.refreshID, BackgroundScheduler.processingID]
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            required.append(ContinuedDownloads.identifier)
+        }
+        #endif
+        let missingIDs = required.filter { !identifiers.values.contains($0) }
+        let missingModes = ["fetch", "processing"].filter { !modes.values.contains($0) }
+        if missingIDs.isEmpty && missingModes.isEmpty {
+            let continued = required.contains(ContinuedDownloads.identifier)
+                ? "Continued processing is registered."
+                : "Continued processing is not registered on this iOS version."
+            return (true, "Background identifiers are in Info.plist. \(continued)")
+        }
+        var notes: [String] = []
+        if !missingIDs.isEmpty { notes.append("Missing \(missingIDs.joined(separator: ", ")).") }
+        if !missingModes.isEmpty { notes.append("Missing UIBackgroundModes \(missingModes.joined(separator: ", ")).") }
+        return (false, notes.joined(separator: " "))
+    }
+
+    private static func shortRumbleFile() async -> (url: URL?, detail: String) {
+        let client = RumbleClient()
+        let html: String
+        do {
+            html = try await client.fetchListing(Channel.videosPage)
+        } catch {
+            return (nil, "Could not read the Videos tab. \(error.localizedDescription)")
+        }
+        let page = ListingParser.parse(html: html, pageURL: Channel.videosPage)
+        if page.challenged {
+            return (nil, "Rumble asked for a browser check, so no short progressive MP4 could be chosen.")
+        }
+        let videos = page.items.filter { $0.disposition == .downloadable && !$0.watch.isEmpty }
+        if videos.isEmpty {
+            return (nil, "The Videos tab had no public uploads to check for a progressive MP4.")
+        }
+        for item in videos {
+            guard let watch = URL(string: item.watch) else { continue }
+            guard let variants = try? await client.variants(for: watch) else { continue }
+            var sized = variants
+            for index in sized.indices {
+                let variant = sized[index]
+                let needsLength = variant.kind == "mp4" && !variant.audioOnly && !variant.timeline && variant.height > 0 && DownloadOffers.isDirectFile(variant.url) && variant.size <= 0
+                guard needsLength, let url = URL(string: variant.url), let length = await client.contentLength(url) else { continue }
+                sized[index].size = length
+            }
+            if let file = RumbleSamplePick.file(in: sized), let url = URL(string: file.url) {
+                return (url, "\(item.title) \(file.height)p")
+            }
+        }
+        return (nil, "No recent Videos-tab upload has one progressive MP4 under 20 MB.")
     }
 }

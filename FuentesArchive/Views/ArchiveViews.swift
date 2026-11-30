@@ -553,19 +553,11 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Theme") { ThemeSettings() }
-            }
-            Section {
+                NavigationLink("Appearance") { ThemeSettings() }
                 NavigationLink("Downloads") { AutoDownloadSettings() }
                 NavigationLink("Playback") { PlaybackSettings() }
-            }
-            Section {
                 NavigationLink("Library") { LibrarySettings() }
-            }
-            Section {
                 NavigationLink("Sync & Backup") { SyncBackupSettings() }
-            }
-            Section {
                 NavigationLink("Debug") { DebugSettings() }
             }
             Section {

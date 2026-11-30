@@ -420,6 +420,30 @@ final class ArchiveTests: XCTestCase {
         XCTAssertNil(QualityDefault.closestID(in: [], capHeight: 720))
     }
 
+    func testShortRumbleSamplePicksOneProgressiveFile() {
+        let small = Variant(kind: "mp4", height: 360, bitrate: 400, size: 8_000_000, url: "https://example.com/short.mp4", timeline: false, audioOnly: false)
+        let huge = Variant(kind: "mp4", height: 1080, bitrate: 4000, size: 80_000_000, url: "https://example.com/long.mp4", timeline: false, audioOnly: false)
+        let playlist = Variant(kind: "hls", height: 360, bitrate: 400, size: 1_000_000, url: "https://example.com/playlist.m3u8", timeline: false, audioOnly: false)
+        XCTAssertEqual(RumbleSamplePick.file(in: [huge, playlist, small])?.url ?? "", small.url)
+        XCTAssertNil(RumbleSamplePick.file(in: [huge, playlist]))
+    }
+
+    func testYouTubeDecodeErrorIncludesTheMissingKey() {
+        struct Key: CodingKey {
+            var stringValue: String
+            var intValue: Int? { nil }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { return nil }
+        }
+        let error = DecodingError.keyNotFound(
+            Key(stringValue: "streamingData")!,
+            DecodingError.Context(codingPath: [] as [any CodingKey], debugDescription: "No value associated")
+        )
+        let text = YouTubeErrors.describe(error)
+        XCTAssertTrue(text.contains("streamingData"))
+        XCTAssertTrue(text.contains("No value associated"))
+    }
+
     private func sampleChoice(height: Int) -> DownloadChoice {
         DownloadChoice(
             id: "\(height)",

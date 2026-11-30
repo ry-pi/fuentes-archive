@@ -2,7 +2,57 @@ import Foundation
 import YouTubeKit
 
 enum YouTubeKitPin {
-    static let version = "0.4.10"
+    static let version = "0.4.11"
+}
+
+enum YouTubeErrors {
+    static func describe(_ error: Error, depth: Int = 0) -> String {
+        var parts: [String] = []
+        func add(_ text: String) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !parts.contains(trimmed) else { return }
+            parts.append(trimmed)
+        }
+        add(error.localizedDescription)
+        add(decodingText(error))
+        #if canImport(JavaScriptCore)
+        if let solver = error as? YouTubeKit.SignatureSolverError {
+            if case let .jsonDecodingFailed(underlying) = solver {
+                add(underlying.localizedDescription)
+                add(decodingText(underlying))
+                add(String(reflecting: underlying))
+            }
+        }
+        #endif
+        if depth < 3 {
+            let ns = error as NSError
+            if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? Error {
+                add(describe(underlying, depth: depth + 1))
+            }
+        }
+        return parts.joined(separator: " | ")
+    }
+
+    private static func decodingText(_ error: Error) -> String {
+        guard let decoding = error as? DecodingError else { return "" }
+        switch decoding {
+        case let .dataCorrupted(context):
+            return "data corrupted at \(path(context)): \(context.debugDescription)"
+        case let .keyNotFound(key, context):
+            return "missing key \(key.stringValue) at \(path(context)): \(context.debugDescription)"
+        case let .valueNotFound(type, context):
+            return "missing \(type) at \(path(context)): \(context.debugDescription)"
+        case let .typeMismatch(type, context):
+            return "type mismatch \(type) at \(path(context)): \(context.debugDescription)"
+        @unknown default:
+            return String(reflecting: decoding)
+        }
+    }
+
+    private static func path(_ context: DecodingError.Context) -> String {
+        let keys = context.codingPath.map(\.stringValue)
+        return keys.isEmpty ? "(root)" : keys.joined(separator: ".")
+    }
 }
 
 enum YouTubeLink {
@@ -140,9 +190,18 @@ enum YouTubeArchive {
         var streams: [YouTubeKit.Stream]
     }
 
+    /// Local signature solving first, then YouTubeKit's remote extractor when local JSON decoding fails.
+    private static var archiveMethods: [YouTubeKit.YouTube.ExtractionMethod] {
+        #if canImport(JavaScriptCore)
+        [.local, .remote]
+        #else
+        [.remote]
+        #endif
+    }
+
     private static func load(videoID: String) async throws -> Loaded {
         let watch = "https://www.youtube.com/watch?v=\(videoID)"
-        let youtube = YouTube(videoID: videoID)
+        let youtube = YouTubeKit.YouTube(videoID: videoID, methods: archiveMethods)
         var title = "YouTube \(videoID)"
         var thumbnail: String?
         do {
@@ -150,13 +209,13 @@ enum YouTubeArchive {
             if let metadata, !metadata.title.isEmpty { title = metadata.title }
             thumbnail = metadata?.thumbnail?.url.absoluteString
         } catch {
-            throw Failure(stage: .metadata, videoID: videoID, message: error.localizedDescription)
+            throw Failure(stage: .metadata, videoID: videoID, message: YouTubeErrors.describe(error))
         }
         let streams: [YouTubeKit.Stream]
         do {
             streams = try await youtube.streams
         } catch {
-            throw Failure(stage: .streams, videoID: videoID, message: error.localizedDescription)
+            throw Failure(stage: .streams, videoID: videoID, message: YouTubeErrors.describe(error))
         }
         return Loaded(title: title, thumbnail: thumbnail, watch: watch, streams: streams)
     }

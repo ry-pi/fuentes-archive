@@ -347,7 +347,7 @@ a("\t\t\tisa = XCRemoteSwiftPackageReference;")
 a("\t\t\trepositoryURL = \"https://github.com/alexeichhorn/YouTubeKit.git\";")
 a("\t\t\trequirement = {")
 a("\t\t\t\tkind = exactVersion;")
-a("\t\t\t\tversion = \"0.4.10\";")
+a("\t\t\t\tversion = \"0.4.11\";")
 a("\t\t\t};")
 a("\t\t};")
 a("/* End XCRemoteSwiftPackageReference section */")
@@ -483,12 +483,12 @@ def config(debug: bool, kind: str) -> str:
             "CODE_SIGNING_REQUIRED": "NO",
             "CODE_SIGN_IDENTITY": '""',
             "CODE_SIGN_ENTITLEMENTS": "FuentesArchive/FuentesArchive.entitlements",
-            "CURRENT_PROJECT_VERSION": "14",
+            "CURRENT_PROJECT_VERSION": "15",
             "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "FuentesArchive/Info.plist",
             "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
             "LD_RUNPATH_SEARCH_PATHS": '"( $(inherited), @executable_path/Frameworks )"'.replace(" ", ""),
-            "MARKETING_VERSION": "1.10.3",
+            "MARKETING_VERSION": "1.10.4",
             "PRODUCT_BUNDLE_IDENTIFIER": "com.local.fuentesarchive",
             "PRODUCT_NAME": "FuentesArchive",
             "SUPPORTED_PLATFORMS": '"iphoneos iphonesimulator"',
@@ -518,11 +518,11 @@ def config(debug: bool, kind: str) -> str:
             "CODE_SIGNING_REQUIRED": "NO",
             "CODE_SIGN_IDENTITY": '""',
             "CODE_SIGN_ENTITLEMENTS": "FuentesArchiveWidgets/FuentesArchiveWidgets.entitlements",
-            "CURRENT_PROJECT_VERSION": "14",
+            "CURRENT_PROJECT_VERSION": "15",
             "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "FuentesArchiveWidgets/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
-            "MARKETING_VERSION": "1.10.3",
+            "MARKETING_VERSION": "1.10.4",
             "PRODUCT_BUNDLE_IDENTIFIER": "com.local.fuentesarchive.widgets",
             "PRODUCT_NAME": "FuentesArchiveWidgets",
             "SKIP_INSTALL": "YES",
