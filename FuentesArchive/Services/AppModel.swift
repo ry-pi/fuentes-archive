@@ -1010,6 +1010,105 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func fetchYouTubeLink(_ raw: String) async -> Result<LinkFetch, String> {
+        do {
+            let catalog = try await YouTubeArchive.catalog(raw: raw)
+            if catalog.choices.isEmpty {
+                let message = "No progressive MP4 with audio is available for this video."
+                YouTubeLog.append(url: raw, videoID: catalog.videoID, stage: YouTubeArchive.Stage.select.rawValue, message: message)
+                return .success(LinkFetch(title: catalog.title, videoID: catalog.videoID, watch: catalog.watch, thumbnail: catalog.thumbnail, author: "YouTube", choices: [], note: message))
+            }
+            return .success(LinkFetch(title: catalog.title, videoID: catalog.videoID, watch: catalog.watch, thumbnail: catalog.thumbnail, author: "YouTube", choices: catalog.choices, note: nil))
+        } catch let failure as YouTubeArchive.Failure {
+            YouTubeLog.append(url: raw, videoID: failure.videoID, stage: failure.stage.rawValue, message: failure.message)
+            return .failure(failure.message)
+        } catch {
+            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "streams", message: error.localizedDescription)
+            return .failure(error.localizedDescription)
+        }
+    }
+
+    func fetchRumbleLink(_ raw: String) async -> Result<LinkFetch, String> {
+        let parsed: RumbleLink.Parsed
+        switch RumbleLink.parse(raw) {
+        case let .failure(error):
+            return .failure(error.localizedDescription)
+        case let .success(value):
+            parsed = value
+        }
+        do {
+            let info = try await client.describe(watch: parsed.watch)
+            let variants = try await client.variants(for: info.watch)
+            var choices = DownloadOffers.build(variants: variants, duration: nil)
+            for index in choices.indices where choices[index].estimated && DownloadOffers.isDirectFile(choices[index].url) {
+                let choice = choices[index]
+                guard let url = URL(string: choice.url) else { continue }
+                if let length = await client.contentLength(url) {
+                    choices[index] = DownloadOffers.applyingPlaylistBytes(choice, playlistBytes: length)
+                }
+            }
+            choices.sort { $0.height > $1.height }
+            if choices.isEmpty {
+                return .failure("No public quality was published for this video.")
+            }
+            return .success(LinkFetch(title: info.title, videoID: info.embedID, watch: info.watch.absoluteString, thumbnail: info.thumbnail, author: info.author, choices: choices, note: nil))
+        } catch {
+            return .failure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+
+    func downloadFetched(_ item: LinkFetch, choice: DownloadChoice, youtube: Bool) -> String? {
+        let id = youtube ? "yt-\(item.videoID)" : item.videoID
+        if let existing = snapshot.videos[id] {
+            if existing.status == .downloaded, let url = existing.fileURL, FileManager.default.fileExists(atPath: url.path) {
+                return "Already in the archive."
+            }
+            if existing.status == .downloading || existing.status == .queued {
+                section = .downloads
+                return "That video is already downloading."
+            }
+        }
+        LibraryStore.shared.update { state in
+            var record = state.videos[id] ?? VideoRecord(
+                id: id,
+                permalink: item.videoID,
+                title: item.title,
+                watchURL: item.watch,
+                thumbnailURL: item.thumbnail,
+                published: Date(),
+                duration: nil,
+                views: nil,
+                channelName: item.author,
+                disposition: .downloadable,
+                status: .catalogued,
+                progress: 0,
+                bytesWritten: 0,
+                bytesExpected: 0,
+                relativePath: nil,
+                qualityLabel: nil,
+                errorMessage: nil,
+                attemptCount: 0,
+                nextRetryAt: nil,
+                segmentTotal: 0,
+                segmentDone: 0,
+                updatedAt: Date(),
+                manuallyAdded: true
+            )
+            record.title = item.title
+            record.watchURL = item.watch
+            record.thumbnailURL = item.thumbnail ?? record.thumbnailURL
+            record.channelName = item.author ?? record.channelName
+            record.manuallyAdded = true
+            record.disposition = .downloadable
+            state.videos[id] = record
+            if !state.knownIDs.contains(id) { state.knownIDs.append(id) }
+        }
+        download(id, choice: choice)
+        section = .downloads
+        log(source: "link", message: "Added \(item.title).", level: "info")
+        return nil
+    }
+
     func addLink(_ raw: String) async -> String? {
         if YouTubeLink.videoID(in: raw) != nil {
             return await addYouTube(raw)
@@ -1151,6 +1250,16 @@ final class AppModel: ObservableObject {
             return error.localizedDescription
         }
     }
+}
+
+struct LinkFetch: Equatable {
+    var title: String
+    var videoID: String
+    var watch: String
+    var thumbnail: String?
+    var author: String?
+    var choices: [DownloadChoice]
+    var note: String?
 }
 
 enum ArchiveSection: String, Hashable {

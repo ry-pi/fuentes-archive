@@ -546,48 +546,48 @@ struct VideoDetailView: View {
 }
 
 struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var confirmRestore = false
+    @State private var confirmDeleteAll = false
+
     var body: some View {
         List {
             Section {
                 NavigationLink("Theme") { ThemeSettings() }
-            } header: {
-                Text("Appearance")
-            } footer: {
-                Text("Light, Dark, or OLED.")
             }
             Section {
                 NavigationLink("Downloads") { AutoDownloadSettings() }
                 NavigationLink("Playback") { PlaybackSettings() }
-            } header: {
-                Text("Downloads")
-            } footer: {
-                Text("Quality, schedule, and playback.")
             }
             Section {
                 NavigationLink("Library") { LibrarySettings() }
-            } header: {
-                Text("Library")
-            } footer: {
-                Text("Storage, cleanup, and hidden videos.")
             }
             Section {
                 NavigationLink("Sync & Backup") { SyncBackupSettings() }
-            } header: {
-                Text("Sync & Backup")
-            } footer: {
-                Text("Export or import the library JSON.")
             }
             Section {
                 NavigationLink("Debug") { DebugSettings() }
-            } header: {
-                Text("Debug")
-            } footer: {
-                Text("Logs and the debug test.")
+            }
+            Section {
+                Button("Restore hidden videos", role: .destructive) { confirmRestore = true }
+                Button("Delete all saved files", role: .destructive) { confirmDeleteAll = true }
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Settings")
         .archiveChrome()
+        .alert("Restore hidden videos?", isPresented: $confirmRestore) {
+            Button("Restore", role: .destructive) { model.restoreHidden() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Hidden titles return to the Videos tab. This does not download them.")
+        }
+        .alert("Delete every saved file?", isPresented: $confirmDeleteAll) {
+            Button("Delete files", role: .destructive) { model.deleteAllFiles() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The video list stays. You can download them again.")
+        }
     }
 }
 
@@ -1076,27 +1076,14 @@ struct SortMenu: View {
 struct AddLinkSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var message: String?
-    @State private var working = false
+    @State private var youtube = LinkBox()
+    @State private var rumble = LinkBox()
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("https://rumble.com/… or https://youtu.be/…", text: $text, axis: .vertical)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                } footer: {
-                    Text("Paste a Rumble video or a YouTube link (watch, youtu.be, or Shorts). It is saved with the same progress, Live Activity, and widgets.")
-                }
-                if let message {
-                    Section {
-                        Text(message)
-                            .foregroundStyle(Theme.danger)
-                    }
-                }
+                linkSection("YouTube", box: $youtube, prompt: "https://youtu.be/…", youtube: true)
+                linkSection("Rumble", box: $rumble, prompt: "https://rumble.com/…", youtube: false)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -1108,31 +1095,99 @@ struct AddLinkSheet: View {
         .tint(Theme.gold)
     }
 
+    @ViewBuilder
+    private func linkSection(_ title: String, box: Binding<LinkBox>, prompt: String, youtube: Bool) -> some View {
+        Section {
+            TextField(prompt, text: box.text, axis: .vertical)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .onSubmit { fetch(box, youtube: youtube) }
+                .onChange(of: box.wrappedValue.text) { _, value in
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard trimmed.contains("://") || trimmed.contains("youtu") || trimmed.contains("rumble.com") else {
+                        box.wrappedValue.generation += 1
+                        box.wrappedValue.loading = false
+                        box.wrappedValue.fetched = nil
+                        box.wrappedValue.selected = nil
+                        box.wrappedValue.error = nil
+                        return
+                    }
+                    fetch(box, youtube: youtube)
+                }
+            Button(box.wrappedValue.loading ? "Fetching…" : "Fetch") { fetch(box, youtube: youtube) }
+                .disabled(box.wrappedValue.loading || box.wrappedValue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let error = box.wrappedValue.error {
+                Text(error).foregroundStyle(Theme.danger)
+            }
+            if let note = box.wrappedValue.fetched?.note {
+                Text(note).foregroundStyle(Theme.danger)
+            }
+            if let fetched = box.wrappedValue.fetched, !fetched.choices.isEmpty {
+                Text(fetched.title).font(.subheadline.weight(.semibold))
+                Picker("Quality", selection: box.selected) {
+                    ForEach(fetched.choices) { choice in
+                        Text("\(choice.title) · \(choice.sizeLabel)").tag(Optional(choice.id))
+                    }
+                }
+                Button("Download") { download(box, youtube: youtube) }
+                    .disabled(box.wrappedValue.selected == nil)
+            }
+        } header: {
+            Text(title)
+        }
+        .listRowBackground(Theme.card)
+    }
+
     @ToolbarContentBuilder
     private func addToolbar() -> some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Cancel") { dismiss() }
         }
-        ToolbarItem(placement: .confirmationAction) {
-            Button(working ? "Adding…" : "Add") { submit() }
-                .disabled(working || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
     }
 
-    private func submit() {
-        working = true
-        message = nil
-        let raw = text
+    private func fetch(_ box: Binding<LinkBox>, youtube: Bool) {
+        box.wrappedValue.generation += 1
+        let token = box.wrappedValue.generation
+        let raw = box.wrappedValue.text
+        box.wrappedValue.loading = true
+        box.wrappedValue.error = nil
+        box.wrappedValue.fetched = nil
+        box.wrappedValue.selected = nil
         Task {
-            let error = await model.addLink(raw)
-            working = false
-            if let error {
-                message = error
-            } else {
-                dismiss()
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard box.wrappedValue.generation == token else { return }
+            let result = youtube ? await model.fetchYouTubeLink(raw) : await model.fetchRumbleLink(raw)
+            guard box.wrappedValue.generation == token else { return }
+            box.wrappedValue.loading = false
+            switch result {
+            case let .success(fetched):
+                box.wrappedValue.fetched = fetched
+                box.wrappedValue.selected = QualityDefault.closestID(in: fetched.choices, capHeight: model.settings.quality.capHeight)
+            case let .failure(message):
+                box.wrappedValue.error = message
             }
         }
     }
+
+    private func download(_ box: Binding<LinkBox>, youtube: Bool) {
+        let current = box.wrappedValue
+        guard let fetched = current.fetched, let selected = current.selected, let choice = fetched.choices.first(where: { $0.id == selected }) else { return }
+        if let error = model.downloadFetched(fetched, choice: choice, youtube: youtube) {
+            box.wrappedValue.error = error
+            return
+        }
+        dismiss()
+    }
+}
+
+struct LinkBox {
+    var text = ""
+    var loading = false
+    var error: String?
+    var fetched: LinkFetch?
+    var selected: String?
+    var generation = 0
 }
 
 struct StorageBars: View {

@@ -409,6 +409,31 @@ final class ArchiveTests: XCTestCase {
         ]
         XCTAssertEqual(YouTubePicker.index(of: offers, capHeight: 720), 1)
         XCTAssertEqual(YouTubePicker.index(of: offers, capHeight: nil), 0)
+        let choices = [
+            sampleChoice(height: 1080),
+            sampleChoice(height: 720),
+            sampleChoice(height: 360)
+        ]
+        XCTAssertEqual(QualityDefault.closestID(in: choices, capHeight: 720), "720")
+        XCTAssertEqual(QualityDefault.closestID(in: choices, capHeight: 480), "360")
+        XCTAssertEqual(QualityDefault.closestID(in: choices, capHeight: nil), "1080")
+        XCTAssertNil(QualityDefault.closestID(in: [], capHeight: 720))
+    }
+
+    private func sampleChoice(height: Int) -> DownloadChoice {
+        DownloadChoice(
+            id: "\(height)",
+            title: "\(height)p",
+            detail: "MP4",
+            height: height,
+            audioOnly: false,
+            container: "mp4",
+            kind: "mp4",
+            url: "https://example.com/\(height).mp4",
+            bitrate: 0,
+            bytes: 0,
+            estimated: false
+        )
     }
 
     func testMissingFileDropsStaleQualityAndThemeDefaults() throws {

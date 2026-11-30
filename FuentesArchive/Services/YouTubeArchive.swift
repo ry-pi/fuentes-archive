@@ -45,6 +45,21 @@ struct YouTubeOffer: Equatable {
     var native: Bool
 }
 
+enum QualityDefault {
+    /// Preselects the row closest to the auto-download cap. The download still uses the row the user picks.
+    static func closestID(in choices: [DownloadChoice], capHeight: Int?) -> String? {
+        guard !choices.isEmpty else { return nil }
+        if capHeight == nil { return choices.max { $0.height < $1.height }?.id }
+        let cap = capHeight ?? 0
+        return choices.min { left, right in
+            let leftGap = abs(left.height - cap)
+            let rightGap = abs(right.height - cap)
+            if leftGap != rightGap { return leftGap < rightGap }
+            return left.height <= cap && right.height > cap
+        }?.id
+    }
+}
+
 enum YouTubePicker {
     /// Highest progressive MP4 with audio at or under the cap. If none fit, the next size up.
     static func index(of offers: [YouTubeOffer], capHeight: Int?) -> Int? {
@@ -79,10 +94,53 @@ enum YouTubeArchive {
         var errorDescription: String? { message }
     }
 
+    struct Catalog {
+        var videoID: String
+        var title: String
+        var thumbnail: String?
+        var watch: String
+        var choices: [DownloadChoice]
+    }
+
+    static func catalog(raw: String) async throws -> Catalog {
+        guard let videoID = YouTubeLink.videoID(in: raw) else {
+            throw Failure(stage: .parse, videoID: "", message: "That is not a YouTube watch, youtu.be, or Shorts link.")
+        }
+        let loaded = try await load(videoID: videoID)
+        let choices = progressiveChoices(loaded.streams)
+        return Catalog(videoID: videoID, title: loaded.title, thumbnail: loaded.thumbnail, watch: loaded.watch, choices: choices)
+    }
+
     static func resolve(raw: String, capHeight: Int?) async throws -> Resolved {
         guard let videoID = YouTubeLink.videoID(in: raw) else {
             throw Failure(stage: .parse, videoID: "", message: "That is not a YouTube watch, youtu.be, or Shorts link.")
         }
+        let loaded = try await load(videoID: videoID)
+        let offers = loaded.streams.map {
+            YouTubeOffer(
+                height: $0.videoResolution ?? 0,
+                progressive: $0.isProgressive,
+                hasAudio: $0.includesAudioTrack,
+                hasVideo: $0.includesVideoTrack,
+                ext: $0.fileExtension.rawValue,
+                native: $0.isNativelyPlayable
+            )
+        }
+        guard let index = YouTubePicker.index(of: offers, capHeight: capHeight), loaded.streams.indices.contains(index) else {
+            throw Failure(stage: .select, videoID: videoID, message: "No progressive MP4 with audio matched the quality setting. Separate video and audio streams are not muxed.")
+        }
+        let stream = loaded.streams[index]
+        return Resolved(videoID: videoID, title: loaded.title, thumbnail: loaded.thumbnail, watch: loaded.watch, streamURL: stream.url, height: stream.videoResolution ?? 0)
+    }
+
+    private struct Loaded {
+        var title: String
+        var thumbnail: String?
+        var watch: String
+        var streams: [YouTubeKit.Stream]
+    }
+
+    private static func load(videoID: String) async throws -> Loaded {
         let watch = "https://www.youtube.com/watch?v=\(videoID)"
         let youtube = YouTube(videoID: videoID)
         var title = "YouTube \(videoID)"
@@ -100,21 +158,41 @@ enum YouTubeArchive {
         } catch {
             throw Failure(stage: .streams, videoID: videoID, message: error.localizedDescription)
         }
-        let offers = streams.map {
-            YouTubeOffer(
-                height: $0.videoResolution ?? 0,
-                progressive: $0.isProgressive,
-                hasAudio: $0.includesAudioTrack,
-                hasVideo: $0.includesVideoTrack,
-                ext: $0.fileExtension.rawValue,
-                native: $0.isNativelyPlayable
+        return Loaded(title: title, thumbnail: thumbnail, watch: watch, streams: streams)
+    }
+
+    private static func progressiveChoices(_ streams: [YouTubeKit.Stream]) -> [DownloadChoice] {
+        var choices: [DownloadChoice] = []
+        for stream in streams {
+            let offer = YouTubeOffer(
+                height: stream.videoResolution ?? 0,
+                progressive: stream.isProgressive,
+                hasAudio: stream.includesAudioTrack,
+                hasVideo: stream.includesVideoTrack,
+                ext: stream.fileExtension.rawValue,
+                native: stream.isNativelyPlayable
             )
+            guard offer.progressive, offer.hasAudio, offer.hasVideo, offer.native, offer.ext == "mp4", offer.height > 0 else { continue }
+            let choice = DownloadChoice(
+                id: "yt-\(offer.height)",
+                title: "\(offer.height)p",
+                detail: "MP4",
+                height: offer.height,
+                audioOnly: false,
+                container: "mp4",
+                kind: "mp4",
+                url: stream.url.absoluteString,
+                bitrate: stream.bitrate ?? 0,
+                bytes: 0,
+                estimated: false
+            )
+            if let existing = choices.firstIndex(where: { $0.height == choice.height }) {
+                if choice.bitrate > choices[existing].bitrate { choices[existing] = choice }
+                continue
+            }
+            choices.append(choice)
         }
-        guard let index = YouTubePicker.index(of: offers, capHeight: capHeight), streams.indices.contains(index) else {
-            throw Failure(stage: .select, videoID: videoID, message: "No progressive MP4 with audio matched the quality setting. Separate video and audio streams are not muxed.")
-        }
-        let stream = streams[index]
-        return Resolved(videoID: videoID, title: title, thumbnail: thumbnail, watch: watch, streamURL: stream.url, height: stream.videoResolution ?? 0)
+        return choices.sorted { $0.height > $1.height }
     }
 }
 

@@ -62,8 +62,6 @@ struct PlaybackSettings: View {
 
 struct LibrarySettings: View {
     @EnvironmentObject private var model: AppModel
-    @State private var confirmRestore = false
-    @State private var confirmDeleteAll = false
 
     var body: some View {
         Form {
@@ -86,26 +84,9 @@ struct LibrarySettings: View {
                 Text("Watched, age, and cap rules do not remove videos you added from a link.")
             }
             .listRowBackground(Theme.card)
-            Section {
-                Button("Restore hidden videos", role: .destructive) { confirmRestore = true }
-                Button("Delete all saved files", role: .destructive) { confirmDeleteAll = true }
-            }
-            .listRowBackground(Theme.card)
         }
         .navigationTitle("Library")
         .archiveChrome()
-        .alert("Restore hidden videos?", isPresented: $confirmRestore) {
-            Button("Restore", role: .destructive) { model.restoreHidden() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Hidden titles return to the Videos tab. This does not download them.")
-        }
-        .alert("Delete every saved file?", isPresented: $confirmDeleteAll) {
-            Button("Delete files", role: .destructive) { model.deleteAllFiles() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The video list stays. You can download them again.")
-        }
     }
 }
 
