@@ -17,10 +17,13 @@
 		9C1151590CBF20873286467C /* AppModel.swift */ = {isa = PBXBuildFile; fileRef = B5E5DA50FFEA8AFC09DC37D0 /* AppModel.swift */; };
 		5CE3FF9A88E9F790B9BCC788 /* BackgroundScheduler.swift */ = {isa = PBXBuildFile; fileRef = C70D2998C04A7A2DD36CEFBD /* BackgroundScheduler.swift */; };
 		853720E99C9616D568B021C9 /* DebugLog.swift */ = {isa = PBXBuildFile; fileRef = E1EC5EF573D8AAC259DB7468 /* DebugLog.swift */; };
+		858B80E97B6211BEFC73A131 /* DebugSuite.swift */ = {isa = PBXBuildFile; fileRef = AD0988941857ADDD787DF258 /* DebugSuite.swift */; };
 		6B4FC8A9A8F88C0F7A7D6672 /* DownloadManager.swift */ = {isa = PBXBuildFile; fileRef = A9461EFA8BD9497E72DB3D65 /* DownloadManager.swift */; };
 		AD9C442A59893038C63C5DCF /* Playback.swift */ = {isa = PBXBuildFile; fileRef = 3E4905BCF246BACA73472B67 /* Playback.swift */; };
 		2778D76B4A337D3238868817 /* RumbleClient.swift */ = {isa = PBXBuildFile; fileRef = 2AB10FA7CFFB276B1A31A971 /* RumbleClient.swift */; };
 		49F1349D276B8B5E683F72D7 /* WidgetBridge.swift */ = {isa = PBXBuildFile; fileRef = A10DA7EE11843CA72ACBD5B1 /* WidgetBridge.swift */; };
+		6146A1097E04A3FC1764AB61 /* YouTubeArchive.swift */ = {isa = PBXBuildFile; fileRef = 1B48FBA5818CCADEE60982B8 /* YouTubeArchive.swift */; };
+		55CC3335BC8651D4BB5C14C6 /* SettingsPages.swift */ = {isa = PBXBuildFile; fileRef = DA9701C85DDFF26A31CD7D50 /* SettingsPages.swift */; };
 		BD917033279BE9CAF64F491E /* ArchiveSnapshot.swift */ = {isa = PBXBuildFile; fileRef = 1765DD7AFFBB3CADB9DE507F /* ArchiveSnapshot.swift */; };
 		3A4DC8E6C964F0AC3BA660E4 /* ArchiveViews.swift */ = {isa = PBXBuildFile; fileRef = 33097EE659A74408DAA8B695 /* ArchiveViews.swift */; };
 		94AD37D1E55FD504B3B64C8F /* PlayerTab.swift */ = {isa = PBXBuildFile; fileRef = 55B4AF6BB190263F3F68833B /* PlayerTab.swift */; };
@@ -42,6 +45,7 @@
 		5945F21D10162E12B449DD8B /* ArchiveWidgets.swift */ = {isa = PBXBuildFile; fileRef = E0B0A121D5690AADC1F403CD /* ArchiveWidgets.swift */; };
 		48BCF6D527BC2D5D1B11B570 /* DownloadActivity.swift */ = {isa = PBXBuildFile; fileRef = 859F0DFFA920B800DF145537 /* DownloadActivity.swift */; };
 		BA80FABECFBDCF13B27E97B6 /* FuentesArchiveWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 72B08679818814C88C9CE06A /* FuentesArchiveWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D082381CDAC66BFC68247E0B /* YouTubeKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5BBA36CE5E03C709673A5371 /* YouTubeKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -75,10 +79,13 @@
 		B5E5DA50FFEA8AFC09DC37D0 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/AppModel.swift"; sourceTree = "<group>"; };
 		C70D2998C04A7A2DD36CEFBD /* BackgroundScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/BackgroundScheduler.swift"; sourceTree = "<group>"; };
 		E1EC5EF573D8AAC259DB7468 /* DebugLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/DebugLog.swift"; sourceTree = "<group>"; };
+		AD0988941857ADDD787DF258 /* DebugSuite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/DebugSuite.swift"; sourceTree = "<group>"; };
 		A9461EFA8BD9497E72DB3D65 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/DownloadManager.swift"; sourceTree = "<group>"; };
 		3E4905BCF246BACA73472B67 /* Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/Playback.swift"; sourceTree = "<group>"; };
 		2AB10FA7CFFB276B1A31A971 /* RumbleClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/RumbleClient.swift"; sourceTree = "<group>"; };
 		A10DA7EE11843CA72ACBD5B1 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/WidgetBridge.swift"; sourceTree = "<group>"; };
+		1B48FBA5818CCADEE60982B8 /* YouTubeArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Services/YouTubeArchive.swift"; sourceTree = "<group>"; };
+		DA9701C85DDFF26A31CD7D50 /* SettingsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SettingsPages.swift"; sourceTree = "<group>"; };
 		1765DD7AFFBB3CADB9DE507F /* ArchiveSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shared/ArchiveSnapshot.swift"; sourceTree = "<group>"; };
 		33097EE659A74408DAA8B695 /* ArchiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ArchiveViews.swift"; sourceTree = "<group>"; };
 		55B4AF6BB190263F3F68833B /* PlayerTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/PlayerTab.swift"; sourceTree = "<group>"; };
@@ -105,6 +112,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D082381CDAC66BFC68247E0B /* YouTubeKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -148,10 +156,13 @@
 				B5E5DA50FFEA8AFC09DC37D0 /* AppModel.swift */,
 				C70D2998C04A7A2DD36CEFBD /* BackgroundScheduler.swift */,
 				E1EC5EF573D8AAC259DB7468 /* DebugLog.swift */,
+				AD0988941857ADDD787DF258 /* DebugSuite.swift */,
 				A9461EFA8BD9497E72DB3D65 /* DownloadManager.swift */,
 				3E4905BCF246BACA73472B67 /* Playback.swift */,
 				2AB10FA7CFFB276B1A31A971 /* RumbleClient.swift */,
 				A10DA7EE11843CA72ACBD5B1 /* WidgetBridge.swift */,
+				1B48FBA5818CCADEE60982B8 /* YouTubeArchive.swift */,
+				DA9701C85DDFF26A31CD7D50 /* SettingsPages.swift */,
 				1765DD7AFFBB3CADB9DE507F /* ArchiveSnapshot.swift */,
 				33097EE659A74408DAA8B695 /* ArchiveViews.swift */,
 				55B4AF6BB190263F3F68833B /* PlayerTab.swift */,
@@ -217,6 +228,9 @@
 				475C2A6A9D7A4CF299FF60C4 /* PBXTargetDependency */,
 			);
 			name = FuentesArchive;
+			packageProductDependencies = (
+				5BBA36CE5E03C709673A5371 /* YouTubeKit */,
+			);
 			productName = FuentesArchive;
 			productReference = 571CD3829D85311D5626CD79 /* FuentesArchive.app */;
 			productType = "com.apple.product-type.application";
@@ -287,6 +301,9 @@
 			);
 			mainGroup = 956934E60556FDCE0710C957;
 			productRefGroup = CC0F68FE2D81F9614883F277 /* Products */;
+			packageReferences = (
+				DFBE287870D58FC44ECEF93C /* XCRemoteSwiftPackageReference "YouTubeKit" */,
+			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -296,6 +313,25 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		DFBE287870D58FC44ECEF93C /* XCRemoteSwiftPackageReference "YouTubeKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/alexeichhorn/YouTubeKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = "0.4.10";
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5BBA36CE5E03C709673A5371 /* YouTubeKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DFBE287870D58FC44ECEF93C /* XCRemoteSwiftPackageReference "YouTubeKit" */;
+			productName = YouTubeKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		26E524A529EA10BFBB700641 /* Resources */ = {
@@ -362,10 +398,13 @@
 				9C1151590CBF20873286467C /* AppModel.swift */,
 				5CE3FF9A88E9F790B9BCC788 /* BackgroundScheduler.swift */,
 				853720E99C9616D568B021C9 /* DebugLog.swift */,
+				858B80E97B6211BEFC73A131 /* DebugSuite.swift */,
 				6B4FC8A9A8F88C0F7A7D6672 /* DownloadManager.swift */,
 				AD9C442A59893038C63C5DCF /* Playback.swift */,
 				2778D76B4A337D3238868817 /* RumbleClient.swift */,
 				49F1349D276B8B5E683F72D7 /* WidgetBridge.swift */,
+				6146A1097E04A3FC1764AB61 /* YouTubeArchive.swift */,
+				55CC3335BC8651D4BB5C14C6 /* SettingsPages.swift */,
 				BD917033279BE9CAF64F491E /* ArchiveSnapshot.swift */,
 				3A4DC8E6C964F0AC3BA660E4 /* ArchiveViews.swift */,
 				94AD37D1E55FD504B3B64C8F /* PlayerTab.swift */,
@@ -460,7 +499,7 @@
 				CODE_SIGN_ENTITLEMENTS = FuentesArchive/FuentesArchive.entitlements;
 				CODE_SIGN_IDENTITY = "";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -470,7 +509,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "( $(inherited), @executable_path/Frameworks )";
-				MARKETING_VERSION = 1.10.1;
+				MARKETING_VERSION = 1.10.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.fuentesarchive;
@@ -498,7 +537,7 @@
 				CODE_SIGN_ENTITLEMENTS = FuentesArchive/FuentesArchive.entitlements;
 				CODE_SIGN_IDENTITY = "";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -506,7 +545,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "( $(inherited), @executable_path/Frameworks )";
-				MARKETING_VERSION = 1.10.1;
+				MARKETING_VERSION = 1.10.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.fuentesarchive;
 				PRODUCT_NAME = FuentesArchive;
 				SDKROOT = iphoneos;
@@ -592,7 +631,7 @@
 				CODE_SIGN_ENTITLEMENTS = FuentesArchiveWidgets/FuentesArchiveWidgets.entitlements;
 				CODE_SIGN_IDENTITY = "";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -601,7 +640,7 @@
 				INFOPLIST_FILE = FuentesArchiveWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.10.1;
+				MARKETING_VERSION = 1.10.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.fuentesarchive.widgets;
@@ -628,14 +667,14 @@
 				CODE_SIGN_ENTITLEMENTS = FuentesArchiveWidgets/FuentesArchiveWidgets.entitlements;
 				CODE_SIGN_IDENTITY = "";
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FuentesArchiveWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.10.1;
+				MARKETING_VERSION = 1.10.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.fuentesarchive.widgets;
 				PRODUCT_NAME = FuentesArchiveWidgets;
 				SDKROOT = iphoneos;

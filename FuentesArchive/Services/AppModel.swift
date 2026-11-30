@@ -1011,6 +1011,9 @@ final class AppModel: ObservableObject {
     }
 
     func addLink(_ raw: String) async -> String? {
+        if YouTubeLink.videoID(in: raw) != nil {
+            return await addYouTube(raw)
+        }
         let parsed: RumbleLink.Parsed
         switch RumbleLink.parse(raw) {
         case let .failure(error):
@@ -1071,6 +1074,80 @@ final class AppModel: ObservableObject {
         } catch let error as LocalizedError {
             return error.errorDescription ?? error.localizedDescription
         } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func addYouTube(_ raw: String) async -> String? {
+        do {
+            let resolved = try await YouTubeArchive.resolve(raw: raw, capHeight: snapshot.settings.quality.capHeight)
+            let libraryID = "yt-\(resolved.videoID)"
+            if let existing = snapshot.videos[libraryID] {
+                if existing.status == .downloaded, let url = existing.fileURL, FileManager.default.fileExists(atPath: url.path) {
+                    return "Already in the archive."
+                }
+                if existing.status == .downloading || existing.status == .queued {
+                    section = .downloads
+                    return "That video is already downloading."
+                }
+            }
+            let height = resolved.height
+            let label = height > 0 ? "\(height)p" : "Video"
+            LibraryStore.shared.update { state in
+                var record = state.videos[libraryID] ?? VideoRecord(
+                    id: libraryID,
+                    permalink: resolved.videoID,
+                    title: resolved.title,
+                    watchURL: resolved.watch,
+                    thumbnailURL: resolved.thumbnail,
+                    published: Date(),
+                    duration: nil,
+                    views: nil,
+                    channelName: "YouTube",
+                    disposition: .downloadable,
+                    status: .catalogued,
+                    progress: 0,
+                    bytesWritten: 0,
+                    bytesExpected: 0,
+                    relativePath: nil,
+                    qualityLabel: nil,
+                    errorMessage: nil,
+                    attemptCount: 0,
+                    nextRetryAt: nil,
+                    segmentTotal: 0,
+                    segmentDone: 0,
+                    updatedAt: Date(),
+                    manuallyAdded: true
+                )
+                record.title = resolved.title
+                record.thumbnailURL = resolved.thumbnail ?? record.thumbnailURL
+                record.watchURL = resolved.watch
+                record.manuallyAdded = true
+                record.request = DownloadRequest(
+                    url: resolved.streamURL.absoluteString,
+                    kind: "mp4",
+                    height: height,
+                    audioOnly: false,
+                    container: "mp4",
+                    bytes: 0,
+                    label: label
+                )
+                record.qualityLabel = label
+                record.status = .queued
+                record.errorMessage = nil
+                record.updatedAt = Date()
+                state.videos[libraryID] = record
+                if !state.knownIDs.contains(libraryID) { state.knownIDs.append(libraryID) }
+            }
+            pump()
+            section = .downloads
+            log(source: "link", message: "Added \(resolved.title).", level: "info")
+            return nil
+        } catch let failure as YouTubeArchive.Failure {
+            YouTubeLog.append(url: raw, videoID: failure.videoID, stage: failure.stage.rawValue, message: failure.message)
+            return failure.message
+        } catch {
+            YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "download", message: error.localizedDescription)
             return error.localizedDescription
         }
     }

@@ -18,10 +18,13 @@ APP = [
     "FuentesArchive/Services/AppModel.swift",
     "FuentesArchive/Services/BackgroundScheduler.swift",
     "FuentesArchive/Services/DebugLog.swift",
+    "FuentesArchive/Services/DebugSuite.swift",
     "FuentesArchive/Services/DownloadManager.swift",
     "FuentesArchive/Services/Playback.swift",
     "FuentesArchive/Services/RumbleClient.swift",
     "FuentesArchive/Services/WidgetBridge.swift",
+    "FuentesArchive/Services/YouTubeArchive.swift",
+    "FuentesArchive/Views/SettingsPages.swift",
     "FuentesArchive/Shared/ArchiveSnapshot.swift",
     "FuentesArchive/Views/ArchiveViews.swift",
     "FuentesArchive/Views/PlayerTab.swift",
@@ -58,6 +61,9 @@ TEST_PRODUCT = uid("product-test")
 APP_SOURCES_PHASE = uid("phase-sources-app")
 APP_RESOURCES_PHASE = uid("phase-resources-app")
 APP_FRAMEWORKS_PHASE = uid("phase-frameworks-app")
+YOUTUBE_PACKAGE = uid("pkg-youtubekit")
+YOUTUBE_PRODUCT = uid("pkg-youtubekit-product")
+YOUTUBE_BUILD = uid("build-youtubekit")
 TEST_SOURCES_PHASE = uid("phase-sources-test")
 TEST_RESOURCES_PHASE = uid("phase-resources-test")
 TEST_FRAMEWORKS_PHASE = uid("phase-frameworks-test")
@@ -135,6 +141,7 @@ for path in APP + APP_RESOURCES + TEST_SOURCES + TEST_RESOURCES:
 for path in [SHARED] + WIDGET:
     a(f"\t\t{widget_build_file(path)} /* {Path(path).name} */ = {{isa = PBXBuildFile; fileRef = {file_ref(path)} /* {Path(path).name} */; }};")
 a(f"\t\t{EMBED_FILE} /* FuentesArchiveWidgets.appex in Embed Foundation Extensions */ = {{isa = PBXBuildFile; fileRef = {WIDGET_PRODUCT} /* FuentesArchiveWidgets.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};")
+a(f"\t\t{YOUTUBE_BUILD} /* YouTubeKit in Frameworks */ = {{isa = PBXBuildFile; productRef = {YOUTUBE_PRODUCT} /* YouTubeKit */; }};")
 a("/* End PBXBuildFile section */")
 a("")
 a("/* Begin PBXContainerItemProxy section */")
@@ -175,6 +182,8 @@ for phase, name in ((APP_FRAMEWORKS_PHASE, "App"), (TEST_FRAMEWORKS_PHASE, "Test
     a("\t\t\tisa = PBXFrameworksBuildPhase;")
     a("\t\t\tbuildActionMask = 2147483647;")
     a("\t\t\tfiles = (")
+    if phase == APP_FRAMEWORKS_PHASE:
+        a(f"\t\t\t\t{YOUTUBE_BUILD} /* YouTubeKit in Frameworks */,")
     a("\t\t\t);")
     a("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     a("\t\t};")
@@ -246,6 +255,9 @@ a("\t\t\tdependencies = (")
 a(f"\t\t\t\t{APP_WIDGET_DEPENDENCY} /* PBXTargetDependency */,")
 a("\t\t\t);")
 a("\t\t\tname = FuentesArchive;")
+a("\t\t\tpackageProductDependencies = (")
+a(f"\t\t\t\t{YOUTUBE_PRODUCT} /* YouTubeKit */,")
+a("\t\t\t);")
 a("\t\t\tproductName = FuentesArchive;")
 a(f"\t\t\tproductReference = {APP_PRODUCT} /* FuentesArchive.app */;")
 a("\t\t\tproductType = \"com.apple.product-type.application\";")
@@ -316,6 +328,9 @@ a("\t\t\t\tBase,")
 a("\t\t\t);")
 a(f"\t\t\tmainGroup = {GROUP_MAIN};")
 a(f"\t\t\tproductRefGroup = {GROUP_PRODUCTS} /* Products */;")
+a("\t\t\tpackageReferences = (")
+a(f"\t\t\t\t{YOUTUBE_PACKAGE} /* XCRemoteSwiftPackageReference \"YouTubeKit\" */,")
+a("\t\t\t);")
 a("\t\t\tprojectDirPath = \"\";")
 a("\t\t\tprojectRoot = \"\";")
 a("\t\t\ttargets = (")
@@ -325,6 +340,25 @@ a(f"\t\t\t\t{TEST_TARGET} /* FuentesArchiveTests */,")
 a("\t\t\t);")
 a("\t\t};")
 a("/* End PBXProject section */")
+a("")
+a("/* Begin XCRemoteSwiftPackageReference section */")
+a(f"\t\t{YOUTUBE_PACKAGE} /* XCRemoteSwiftPackageReference \"YouTubeKit\" */ = {{")
+a("\t\t\tisa = XCRemoteSwiftPackageReference;")
+a("\t\t\trepositoryURL = \"https://github.com/alexeichhorn/YouTubeKit.git\";")
+a("\t\t\trequirement = {")
+a("\t\t\t\tkind = exactVersion;")
+a("\t\t\t\tversion = \"0.4.10\";")
+a("\t\t\t};")
+a("\t\t};")
+a("/* End XCRemoteSwiftPackageReference section */")
+a("")
+a("/* Begin XCSwiftPackageProductDependency section */")
+a(f"\t\t{YOUTUBE_PRODUCT} /* YouTubeKit */ = {{")
+a("\t\t\tisa = XCSwiftPackageProductDependency;")
+a(f"\t\t\tpackage = {YOUTUBE_PACKAGE} /* XCRemoteSwiftPackageReference \"YouTubeKit\" */;")
+a("\t\t\tproductName = YouTubeKit;")
+a("\t\t};")
+a("/* End XCSwiftPackageProductDependency section */")
 a("")
 a("/* Begin PBXResourcesBuildPhase section */")
 a(f"\t\t{APP_RESOURCES_PHASE} /* Resources */ = {{")
@@ -449,12 +483,12 @@ def config(debug: bool, kind: str) -> str:
             "CODE_SIGNING_REQUIRED": "NO",
             "CODE_SIGN_IDENTITY": '""',
             "CODE_SIGN_ENTITLEMENTS": "FuentesArchive/FuentesArchive.entitlements",
-            "CURRENT_PROJECT_VERSION": "12",
+            "CURRENT_PROJECT_VERSION": "13",
             "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "FuentesArchive/Info.plist",
             "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
             "LD_RUNPATH_SEARCH_PATHS": '"( $(inherited), @executable_path/Frameworks )"'.replace(" ", ""),
-            "MARKETING_VERSION": "1.10.1",
+            "MARKETING_VERSION": "1.10.2",
             "PRODUCT_BUNDLE_IDENTIFIER": "com.local.fuentesarchive",
             "PRODUCT_NAME": "FuentesArchive",
             "SUPPORTED_PLATFORMS": '"iphoneos iphonesimulator"',
@@ -484,11 +518,11 @@ def config(debug: bool, kind: str) -> str:
             "CODE_SIGNING_REQUIRED": "NO",
             "CODE_SIGN_IDENTITY": '""',
             "CODE_SIGN_ENTITLEMENTS": "FuentesArchiveWidgets/FuentesArchiveWidgets.entitlements",
-            "CURRENT_PROJECT_VERSION": "12",
+            "CURRENT_PROJECT_VERSION": "13",
             "GENERATE_INFOPLIST_FILE": "NO",
             "INFOPLIST_FILE": "FuentesArchiveWidgets/Info.plist",
             "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
-            "MARKETING_VERSION": "1.10.1",
+            "MARKETING_VERSION": "1.10.2",
             "PRODUCT_BUNDLE_IDENTIFIER": "com.local.fuentesarchive.widgets",
             "PRODUCT_NAME": "FuentesArchiveWidgets",
             "SKIP_INSTALL": "YES",

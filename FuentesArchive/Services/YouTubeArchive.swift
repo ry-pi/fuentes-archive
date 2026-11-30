@@ -1,0 +1,174 @@
+import Foundation
+import YouTubeKit
+
+enum YouTubeKitPin {
+    static let version = "0.4.10"
+}
+
+enum YouTubeLink {
+    static func videoID(in raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let text = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard let components = URLComponents(string: text),
+              let host = components.host?.lowercased() else { return nil }
+        let youtube = host == "youtu.be" || host.hasSuffix(".youtu.be") || host == "youtube.com" || host.hasSuffix(".youtube.com") || host.hasSuffix("youtube-nocookie.com")
+        guard youtube else { return nil }
+        if host == "youtu.be" || host.hasSuffix(".youtu.be") {
+            let slug = components.path.split(separator: "/").first.map(String.init) ?? ""
+            return valid(slug)
+        }
+        let path = components.path.lowercased()
+        if path.hasPrefix("/shorts/") || path.hasPrefix("/live/") || path.hasPrefix("/embed/") {
+            let parts = components.path.split(separator: "/")
+            if parts.count >= 2 { return valid(String(parts[1])) }
+        }
+        if let value = components.queryItems?.first(where: { $0.name == "v" })?.value {
+            return valid(value)
+        }
+        return nil
+    }
+
+    static func valid(_ id: String) -> String? {
+        guard id.count == 11 else { return nil }
+        let ok = id.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+        return ok ? id : nil
+    }
+}
+
+struct YouTubeOffer: Equatable {
+    var height: Int
+    var progressive: Bool
+    var hasAudio: Bool
+    var hasVideo: Bool
+    var ext: String
+    var native: Bool
+}
+
+enum YouTubePicker {
+    /// Highest progressive MP4 with audio at or under the cap. If none fit, the next size up.
+    static func index(of offers: [YouTubeOffer], capHeight: Int?) -> Int? {
+        let progressive = offers.enumerated().filter {
+            $0.element.progressive && $0.element.hasAudio && $0.element.hasVideo && $0.element.native && $0.element.ext == "mp4"
+        }
+        let under = progressive.filter { capHeight == nil || $0.element.height <= capHeight! }
+        if let best = under.max(by: { $0.element.height < $1.element.height }) { return best.offset }
+        let over = progressive.filter { capHeight != nil && $0.element.height > capHeight! }
+        return over.min(by: { $0.element.height < $1.element.height })?.offset
+    }
+}
+
+enum YouTubeArchive {
+    struct Resolved {
+        var videoID: String
+        var title: String
+        var thumbnail: String?
+        var watch: String
+        var streamURL: URL
+        var height: Int
+    }
+
+    enum Stage: String {
+        case parse, metadata, streams, select
+    }
+
+    struct Failure: LocalizedError {
+        var stage: Stage
+        var videoID: String
+        var message: String
+        var errorDescription: String? { message }
+    }
+
+    static func resolve(raw: String, capHeight: Int?) async throws -> Resolved {
+        guard let videoID = YouTubeLink.videoID(in: raw) else {
+            throw Failure(stage: .parse, videoID: "", message: "That is not a YouTube watch, youtu.be, or Shorts link.")
+        }
+        let watch = "https://www.youtube.com/watch?v=\(videoID)"
+        let youtube = YouTube(videoID: videoID)
+        var title = "YouTube \(videoID)"
+        var thumbnail: String?
+        do {
+            let metadata = try await youtube.metadata
+            if let metadata, !metadata.title.isEmpty { title = metadata.title }
+            thumbnail = metadata?.thumbnail?.url.absoluteString
+        } catch {
+            throw Failure(stage: .metadata, videoID: videoID, message: error.localizedDescription)
+        }
+        let streams: [Stream]
+        do {
+            streams = try await youtube.streams
+        } catch {
+            throw Failure(stage: .streams, videoID: videoID, message: error.localizedDescription)
+        }
+        let offers = streams.map {
+            YouTubeOffer(
+                height: $0.videoResolution ?? 0,
+                progressive: $0.isProgressive,
+                hasAudio: $0.includesAudioTrack,
+                hasVideo: $0.includesVideoTrack,
+                ext: $0.fileExtension.rawValue,
+                native: $0.isNativelyPlayable
+            )
+        }
+        guard let index = YouTubePicker.index(of: offers, capHeight: capHeight), streams.indices.contains(index) else {
+            throw Failure(stage: .select, videoID: videoID, message: "No progressive MP4 with audio matched the quality setting. Separate video and audio streams are not muxed.")
+        }
+        let stream = streams[index]
+        return Resolved(videoID: videoID, title: title, thumbnail: thumbnail, watch: watch, streamURL: stream.url, height: stream.videoResolution ?? 0)
+    }
+}
+
+enum YouTubeLog {
+    struct Entry: Codable, Identifiable, Equatable {
+        var id: String
+        var date: Date
+        var url: String
+        var videoID: String
+        var stage: String
+        var message: String
+        var kitVersion: String
+    }
+
+    private static let lock = NSLock()
+    private static var cached: [Entry]?
+
+    static func fileURL() -> URL {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("youtube-errors.json")
+    }
+
+    static func entries() -> [Entry] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached { return cached }
+        let loaded = (try? Data(contentsOf: fileURL())).flatMap { try? JSONDecoder.archive.decode([Entry].self, from: $0) } ?? []
+        cached = loaded
+        return loaded
+    }
+
+    static func append(url: String, videoID: String, stage: String, message: String) {
+        lock.lock()
+        var items = cached ?? ((try? Data(contentsOf: fileURL())).flatMap { try? JSONDecoder.archive.decode([Entry].self, from: $0) } ?? [])
+        items.append(Entry(id: UUID().uuidString, date: Date(), url: url, videoID: videoID, stage: stage, message: message, kitVersion: YouTubeKitPin.version))
+        if items.count > 200 { items.removeFirst(items.count - 200) }
+        cached = items
+        let data = try? JSONEncoder.archive.encode(items)
+        lock.unlock()
+        if let data { try? data.write(to: fileURL(), options: .atomic) }
+    }
+
+    static func clear() {
+        lock.lock()
+        cached = []
+        lock.unlock()
+        try? FileManager.default.removeItem(at: fileURL())
+    }
+
+    static func text() -> String {
+        let formatter = ISO8601DateFormatter()
+        return entries().map { entry in
+            "\(formatter.string(from: entry.date)) \(entry.stage) \(entry.videoID) \(entry.url) \(entry.message) YouTubeKit \(entry.kitVersion)"
+        }.joined(separator: "\n")
+    }
+}

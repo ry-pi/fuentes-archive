@@ -546,193 +546,48 @@ struct VideoDetailView: View {
 }
 
 struct SettingsView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var feedURL: URL?
-    @State private var exportFile: ArchiveFile?
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var pendingImport: ArchiveTransfer.Payload?
-    @State private var confirmImport = false
-    @State private var importError: String?
-    @State private var confirmRestore = false
-    @State private var confirmDeleteAll = false
-
     var body: some View {
-        Form {
+        List {
             Section {
-                Picker("Theme", selection: binding(\.appearance)) {
-                    ForEach(Appearance.allCases) { item in
-                        Text(item.label).tag(item)
-                    }
-                }
+                NavigationLink("Theme") { ThemeSettings() }
             } header: {
-                Text("Theme")
+                Text("Appearance")
             } footer: {
-                Text("Dark uses iOS greys. OLED uses black. Light is the light palette. The accent stays red.")
+                Text("Light, Dark, or OLED.")
             }
-            .listRowBackground(Theme.card)
             Section {
-                    NavigationLink("Auto-download") { AutoDownloadSettings() }
-                    Toggle("Save a copy to Photos", isOn: binding(\.saveToPhotos))
-                    Button("Download newest 5") { model.downloadNewest(5) }
-                } header: {
-                    Text("Downloads")
-                } footer: {
-                    Text("Auto-download controls the schedule, quality, and network. Photos gets a copy only after a file finishes.")
-                }
-            .listRowBackground(Theme.card)
+                NavigationLink("Downloads") { AutoDownloadSettings() }
+                NavigationLink("Playback") { PlaybackSettings() }
+            } header: {
+                Text("Downloads")
+            } footer: {
+                Text("Quality, schedule, and playback.")
+            }
             Section {
-                    Toggle("Background audio", isOn: binding(\.backgroundAudio))
-                    Toggle("Picture in Picture", isOn: binding(\.autoPictureInPicture))
-                        .disabled(!model.settings.backgroundAudio)
-                    Picker("Skip interval", selection: binding(\.skipSeconds)) {
-                        Text("10 seconds").tag(10 as Int)
-                        Text("15 seconds").tag(15 as Int)
-                        Text("30 seconds").tag(30 as Int)
-                    }
-                    Toggle("Pause when headphones disconnect", isOn: binding(\.pauseOnDisconnect))
-                    Toggle("Resume after interruptions", isOn: binding(\.resumeAfterInterruption))
-                    Toggle("Remember playback position", isOn: binding(\.rememberPlayback))
-                    Picker("Default speed", selection: binding(\.playbackSpeed)) {
-                        Text("1×").tag(1.0 as Double)
-                        Text("1.25×").tag(1.25 as Double)
-                        Text("1.5×").tag(1.5 as Double)
-                        Text("2×").tag(2.0 as Double)
-                    }
-                } header: {
-                    Text("Playback")
-                } footer: {
-                    Text("Background audio keeps the player going with the screen locked. Picture in Picture starts on its own when you leave during a video, and only while background audio is on. Skip applies in the player and on the lock screen. Default speed is used the next time a video opens.")
-                }
-            .listRowBackground(Theme.card)
+                NavigationLink("Library") { LibrarySettings() }
+            } header: {
+                Text("Library")
+            } footer: {
+                Text("Storage, cleanup, and hidden videos.")
+            }
             Section {
-                    NavigationLink("Storage") { StorageView() }
-                    Toggle("Delete after watching", isOn: binding(\.deleteWatched))
-                    Stepper(value: binding(\.deleteAfterDays), in: 0...365) {
-                        Text(model.settings.deleteAfterDays == 0 ? "Keep files regardless of age" : "Delete files older than \(model.settings.deleteAfterDays) days")
-                    }
-                    Picker("Storage cap", selection: binding(\.storageCapGB)) {
-                        Text("Off").tag(0)
-                        Text("5 GB").tag(5)
-                        Text("10 GB").tag(10)
-                        Text("25 GB").tag(25)
-                        Text("50 GB").tag(50)
-                    }
-                } header: {
-                    Text("Storage")
-                } footer: {
-                    Text("Watched, age, and cap rules do not remove videos you added from a link.")
-                }
-            .listRowBackground(Theme.card)
+                NavigationLink("Sync & Backup") { SyncBackupSettings() }
+            } header: {
+                Text("Sync & Backup")
+            } footer: {
+                Text("Export or import the library JSON.")
+            }
             Section {
-                    Toggle("When a download starts", isOn: binding(\.notifyOnNew))
-                    Toggle("When a download finishes", isOn: binding(\.notify))
-                } header: {
-                    Text("Notifications")
-                } footer: {
-                    Text("The Live Activity stays on the lock screen while a download is active and closes when it finishes.")
-                }
-            .listRowBackground(Theme.card)
-            Section {
-                    Button("Export library data") {
-                        exportFile = ArchiveFile(data: model.exportData())
-                        exporting = true
-                    }
-                    Button("Import library data") { importing = true }
-                    Button("Write a local RSS file") { feedURL = model.exportFeed() }
-                } header: {
-                    Text("Data")
-                } footer: {
-                    Text("Export and import keep settings, playback positions, and video metadata. They do not include the media files.")
-                }
-            .listRowBackground(Theme.card)
-            Section {
-                    LabeledContent("Version", value: AppVersion.current)
-                    NavigationLink("Background refresh log") { RefreshLogView() }
-                    NavigationLink("Debug log") { DebugLogView() }
-                } header: {
-                    Text("About")
-                } footer: {
-                    Text("Finished files are in On My iPhone → Fuentes Archive.")
-                }
-            .listRowBackground(Theme.card)
-            Section {
-                    Button("Restore hidden videos", role: .destructive) { confirmRestore = true }
-                    Button("Delete all saved files", role: .destructive) { confirmDeleteAll = true }
-                } header: {
-                    Text("Danger zone")
-                } footer: {
-                    Text("Restore puts hidden titles back in the list. Delete removes the media files and leaves the list so you can download them again.")
-                }
-            .listRowBackground(Theme.card)
+                NavigationLink("Debug") { DebugSettings() }
+            } header: {
+                Text("Debug")
+            } footer: {
+                Text("Logs and the debug test.")
+            }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("Settings")
         .archiveChrome()
-        .sheet(isPresented: Binding(get: { feedURL != nil }, set: { if !$0 { feedURL = nil } })) {
-            if let feedURL {
-                ShareSheet(url: feedURL)
-            }
-        }
-        .fileExporter(
-            isPresented: $exporting,
-            document: exportFile,
-            contentType: UTType.json,
-            defaultFilename: "FuentesArchive-backup"
-        ) { (_ result: Result<URL, Error>) in
-            if case let .failure(error) = result { importError = error.localizedDescription }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType.json]) { (result: Result<URL, Error>) in
-            switch result {
-            case let .success(url):
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    pendingImport = try ArchiveTransfer.parse(Data(contentsOf: url))
-                    confirmImport = true
-                } catch {
-                    importError = error.localizedDescription
-                }
-            case let .failure(error):
-                importError = error.localizedDescription
-            }
-        }
-        .confirmationDialog("Import archive data?", isPresented: $confirmImport, titleVisibility: .visible) {
-            Button("Merge") {
-                if let pendingImport { model.importArchive(pendingImport, replace: false) }
-                pendingImport = nil
-            }
-            Button("Replace metadata", role: .destructive) {
-                if let pendingImport { model.importArchive(pendingImport, replace: true) }
-                pendingImport = nil
-            }
-            Button("Cancel", role: .cancel) { pendingImport = nil }
-        } message: {
-            Text("Media files stay on this iPhone. Merge keeps videos already here. Replace swaps the list and settings.")
-        }
-        .alert("Could not import", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-            Button("OK", role: .cancel) { importError = nil }
-        } message: {
-            Text(importError ?? "")
-        }
-        .alert("Restore hidden videos?", isPresented: $confirmRestore) {
-            Button("Restore", role: .destructive) { model.restoreHidden() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Hidden titles return to the Videos tab. This does not download them.")
-        }
-        .alert("Delete every saved file?", isPresented: $confirmDeleteAll) {
-            Button("Delete files", role: .destructive) { model.deleteAllFiles() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The video list stays. You can download them again.")
-        }
-    }
-
-    private func binding<Value>(_ keyPath: WritableKeyPath<Settings, Value>) -> Binding<Value> {
-        Binding(
-            get: { model.settings[keyPath: keyPath] },
-            set: { newValue in model.updateSettings { $0[keyPath: keyPath] = newValue } }
-        )
     }
 }
 
@@ -742,6 +597,8 @@ struct AutoDownloadSettings: View {
     var body: some View {
         Form {
             Section {
+                Toggle("Save a copy to Photos", isOn: binding(\.saveToPhotos))
+                Button("Download newest 5") { model.downloadNewest(5) }
                 Toggle("Auto-download new videos", isOn: binding(\.autoDownload))
                 Picker("Check every", selection: binding(\.checkIntervalMinutes)) {
                     Text("15 minutes").tag(15)
@@ -1227,12 +1084,12 @@ struct AddLinkSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://rumble.com/…", text: $text, axis: .vertical)
+                    TextField("https://rumble.com/… or https://youtu.be/…", text: $text, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 } footer: {
-                    Text("A Rumble video, live replay, or a video from another channel. It downloads with the same progress, Live Activity, and widgets as the Videos tab.")
+                    Text("Paste a Rumble video or a YouTube link (watch, youtu.be, or Shorts). It is saved with the same progress, Live Activity, and widgets.")
                 }
                 if let message {
                     Section {

@@ -397,6 +397,20 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(odd.playbackSpeed, 1)
     }
 
+    func testYouTubeLinksAndProgressiveChoice() {
+        XCTAssertEqual(YouTubeLink.videoID(in: "https://www.youtube.com/watch?v=jNQXAC9IVRw"), "jNQXAC9IVRw")
+        XCTAssertEqual(YouTubeLink.videoID(in: "https://youtu.be/jNQXAC9IVRw"), "jNQXAC9IVRw")
+        XCTAssertEqual(YouTubeLink.videoID(in: "https://www.youtube.com/shorts/jNQXAC9IVRw"), "jNQXAC9IVRw")
+        XCTAssertNil(YouTubeLink.videoID(in: "https://rumble.com/v7i5j76-nick.html"))
+        let offers = [
+            YouTubeOffer(height: 1080, progressive: true, hasAudio: true, hasVideo: true, ext: "mp4", native: true),
+            YouTubeOffer(height: 720, progressive: true, hasAudio: true, hasVideo: true, ext: "mp4", native: true),
+            YouTubeOffer(height: 1080, progressive: false, hasAudio: false, hasVideo: true, ext: "webm", native: false)
+        ]
+        XCTAssertEqual(YouTubePicker.index(of: offers, capHeight: 720), 1)
+        XCTAssertEqual(YouTubePicker.index(of: offers, capHeight: nil), 0)
+    }
+
     func testMissingFileDropsStaleQualityAndThemeDefaults() throws {
         var saved = try sampleRecord(status: "downloaded")
         saved.qualityLabel = "480p"
