@@ -94,7 +94,7 @@ enum YouTubeArchive {
         } catch {
             throw Failure(stage: .metadata, videoID: videoID, message: error.localizedDescription)
         }
-        let streams: [Stream]
+        let streams: [YouTubeKit.Stream]
         do {
             streams = try await youtube.streams
         } catch {
