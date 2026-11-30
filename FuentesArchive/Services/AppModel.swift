@@ -1010,7 +1010,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func fetchYouTubeLink(_ raw: String) async -> Result<LinkFetch, String> {
+    func fetchYouTubeLink(_ raw: String) async -> Result<LinkFetch, LinkFetchError> {
         do {
             let catalog = try await YouTubeArchive.catalog(raw: raw)
             if catalog.choices.isEmpty {
@@ -1021,18 +1021,18 @@ final class AppModel: ObservableObject {
             return .success(LinkFetch(title: catalog.title, videoID: catalog.videoID, watch: catalog.watch, thumbnail: catalog.thumbnail, author: "YouTube", choices: catalog.choices, note: nil))
         } catch let failure as YouTubeArchive.Failure {
             YouTubeLog.append(url: raw, videoID: failure.videoID, stage: failure.stage.rawValue, message: failure.message)
-            return .failure(failure.message)
+            return .failure(LinkFetchError(message: failure.message))
         } catch {
             YouTubeLog.append(url: raw, videoID: YouTubeLink.videoID(in: raw) ?? "", stage: "streams", message: error.localizedDescription)
-            return .failure(error.localizedDescription)
+            return .failure(LinkFetchError(message: error.localizedDescription))
         }
     }
 
-    func fetchRumbleLink(_ raw: String) async -> Result<LinkFetch, String> {
+    func fetchRumbleLink(_ raw: String) async -> Result<LinkFetch, LinkFetchError> {
         let parsed: RumbleLink.Parsed
         switch RumbleLink.parse(raw) {
         case let .failure(error):
-            return .failure(error.localizedDescription)
+            return .failure(LinkFetchError(message: error.localizedDescription))
         case let .success(value):
             parsed = value
         }
@@ -1049,11 +1049,11 @@ final class AppModel: ObservableObject {
             }
             choices.sort { $0.height > $1.height }
             if choices.isEmpty {
-                return .failure("No public quality was published for this video.")
+                return .failure(LinkFetchError(message: "No public quality was published for this video."))
             }
             return .success(LinkFetch(title: info.title, videoID: info.embedID, watch: info.watch.absoluteString, thumbnail: info.thumbnail, author: info.author, choices: choices, note: nil))
         } catch {
-            return .failure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            return .failure(LinkFetchError(message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
         }
     }
 
@@ -1250,6 +1250,11 @@ final class AppModel: ObservableObject {
             return error.localizedDescription
         }
     }
+}
+
+struct LinkFetchError: LocalizedError, Equatable {
+    var message: String
+    var errorDescription: String? { message }
 }
 
 struct LinkFetch: Equatable {

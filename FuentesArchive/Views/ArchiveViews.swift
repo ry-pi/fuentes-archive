@@ -1164,8 +1164,8 @@ struct AddLinkSheet: View {
             case let .success(fetched):
                 box.wrappedValue.fetched = fetched
                 box.wrappedValue.selected = QualityDefault.closestID(in: fetched.choices, capHeight: model.settings.quality.capHeight)
-            case let .failure(message):
-                box.wrappedValue.error = message
+            case let .failure(failure):
+                box.wrappedValue.error = failure.message
             }
         }
     }
