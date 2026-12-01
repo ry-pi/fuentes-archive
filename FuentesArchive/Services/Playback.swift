@@ -275,7 +275,7 @@ final class PlayingItem: ObservableObject {
     private var statusWatch: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
     private var lastSaved: Double = -1
-    var onPosition: ((Double) -> Void)?
+    var onPosition: ((Double, Double, Bool) -> Void)?
     private var scrubbing = false
     private var resumeAfterInterruption = false
     private var started = false
@@ -312,6 +312,15 @@ final class PlayingItem: ObservableObject {
             player.seek(to: CMTime(seconds: current, preferredTimescale: 600))
         }
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+        let ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let seconds = self.duration > 0 ? self.duration : self.current
+                self.current = seconds
+                self.store(seconds, finished: true)
+            }
+        }
+        observers.append(ended)
         token = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             let seconds = time.seconds
             Task { @MainActor in
@@ -442,14 +451,16 @@ final class PlayingItem: ObservableObject {
         let itemDuration = player.currentItem?.duration.seconds ?? 0
         if itemDuration.isFinite, itemDuration > 0 { duration = itemDuration }
         playing = player.rate > 0.05
-        if Int(seconds) % 5 == 0 { store(seconds) }
+        let ending = duration > 0 && seconds >= duration - WatchMark.window
+        if ending || Int(seconds) % 5 == 0 { store(seconds) }
         NowPlayingController.shared.refresh()
     }
 
-    private func store(_ seconds: Double) {
-        guard seconds.isFinite, abs(seconds - lastSaved) > 1 else { return }
+    private func store(_ seconds: Double, finished: Bool = false) {
+        guard seconds.isFinite else { return }
+        if !finished, abs(seconds - lastSaved) <= 1 { return }
         lastSaved = seconds
-        onPosition?(seconds)
+        onPosition?(seconds, duration, finished)
     }
 
     private func watchStatus() {

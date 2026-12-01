@@ -184,8 +184,8 @@ struct ArchivePlayer: View {
         .onAppear {
             engine.interfaceVisible = true
             guard video.fileURL != nil else { return }
-            engine.onPosition = { seconds in
-                model.rememberPlayback(video.id, seconds: seconds)
+            engine.onPosition = { seconds, duration, finished in
+                model.rememberPlayback(video.id, seconds: seconds, duration: duration, finished: finished)
             }
             engine.pip.onStop = { [weak engine] in
                 guard let engine else { return }

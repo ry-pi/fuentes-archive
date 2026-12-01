@@ -10,21 +10,65 @@ enum DebugSamples {
 }
 
 enum RumbleSamplePick {
-    static let minimumBytes: Int64 = 10_000
-    static let maximumBytes: Int64 = 20_000_000
+    static let prefixBytes = 3 * 1024 * 1024
 
-    /// Smallest direct progressive MP4 whose known size is under the debug cap.
-    static func file(in variants: [Variant]) -> Variant? {
+    /// Lowest direct progressive MP4. The debug step only reads the first few megabytes.
+    static func progressiveFile(in variants: [Variant]) -> Variant? {
         let files = variants.filter { variant in
             variant.kind == "mp4"
                 && !variant.audioOnly
                 && !variant.timeline
                 && variant.height > 0
                 && DownloadOffers.isDirectFile(variant.url)
-                && variant.size >= minimumBytes
-                && variant.size <= maximumBytes
         }
-        return files.min { $0.size < $1.size }
+        return files.min { $0.height < $1.height }
+    }
+
+    static func containsFtyp(_ data: Data) -> Bool {
+        data.range(of: Data("ftyp".utf8)) != nil
+    }
+}
+
+private final class RangePrefix: NSObject, URLSessionDataDelegate {
+    let limit: Int
+    private var data = Data()
+    private var status = 0
+    private var continuation: CheckedContinuation<(Int, Data), Error>?
+
+    init(limit: Int) { self.limit = limit }
+
+    func fetch(_ request: URLRequest) async throws -> (Int, Data) {
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            session.dataTask(with: request).resume()
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let room = limit - self.data.count
+        if room > 0 { self.data.append(data.prefix(room)) }
+        if self.data.count >= limit { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let pending = continuation
+        self.continuation = nil
+        if data.count >= 8 {
+            pending?.resume(returning: (status, data))
+            return
+        }
+        if let error {
+            pending?.resume(throwing: error)
+        } else {
+            pending?.resume(returning: (status, data))
+        }
     }
 }
 
@@ -100,7 +144,8 @@ final class DebugRun: ObservableObject {
         DebugStep(id: "rumble-net", title: "Reach rumble.com", state: .waiting, detail: "", milliseconds: 0),
         DebugStep(id: "youtube-net", title: "Reach youtube.com", state: .waiting, detail: "", milliseconds: 0),
         DebugStep(id: "settings", title: "Settings JSON decode", state: .waiting, detail: "", milliseconds: 0),
-        DebugStep(id: "background", title: "Background task registration", state: .waiting, detail: "", milliseconds: 0)
+        DebugStep(id: "background", title: "Background task registration", state: .waiting, detail: "", milliseconds: 0),
+        DebugStep(id: "widget", title: "Widget data", state: .waiting, detail: "", milliseconds: 0)
     ]
 
     func start(model: AppModel) async {
@@ -178,6 +223,8 @@ final class DebugRun: ObservableObject {
             }
         case "background":
             return backgroundRegistration()
+        case "widget":
+            return widgetData()
         default:
             return (false, "Unknown step.")
         }
@@ -204,11 +251,15 @@ final class DebugRun: ObservableObject {
             if rumble {
                 let picked = await shortRumbleFile()
                 guard let url = picked.url else { return (false, picked.detail) }
-                remote = url
-            } else {
-                let resolved = try await YouTubeArchive.resolve(raw: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", capHeight: 360)
-                remote = resolved.streamURL
+                let prefix = try await rangePrefix(url)
+                guard prefix.data.count > 8 else { return (false, "The range request returned \(prefix.data.count) bytes.") }
+                guard RumbleSamplePick.containsFtyp(prefix.data) else {
+                    return (false, "HTTP \(prefix.status) returned \(prefix.data.count) bytes without an ftyp box.")
+                }
+                return (true, "\(picked.detail). \(prefix.data.count) bytes, ftyp found, deleted.")
             }
+            let resolved = try await YouTubeArchive.resolve(raw: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", capHeight: 360)
+            remote = resolved.streamURL
             var head = URLRequest(url: remote, timeoutInterval: 20)
             head.httpMethod = "HEAD"
             let advertised: Int64
@@ -217,10 +268,7 @@ final class DebugRun: ObservableObject {
             } else {
                 advertised = -1
             }
-            if rumble && advertised > 0 && (advertised < RumbleSamplePick.minimumBytes || advertised > RumbleSamplePick.maximumBytes) {
-                return (false, "The chosen Rumble file is not under 20 MB, so it was not downloaded.")
-            }
-            if !rumble && advertised > 20_000_000 {
+            if advertised > 20_000_000 {
                 return (false, "Sample is larger than 20 MB, so it was not downloaded.")
             }
             let (source, response) = try await URLSession.shared.download(from: remote)
@@ -252,21 +300,30 @@ final class DebugRun: ObservableObject {
         }
     }
 
-    /// Info.plist arrays sometimes fail a direct `[String]` cast. Read the key, then accept either bridge.
+    /// `object(forInfoDictionaryKey:)` sometimes misses arrays that are present in the bundled file.
     private static func infoStrings(_ key: String) -> (values: [String], problem: String?) {
-        guard let object = Bundle.main.object(forInfoDictionaryKey: key) else {
-            return ([], "\(key) is missing from the app Info.plist.")
+        let fromObject = stringList(Bundle.main.object(forInfoDictionaryKey: key))
+        if !fromObject.isEmpty { return (fromObject, nil) }
+        if let url = Bundle.main.url(forResource: "Info", withExtension: "plist"),
+           let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            let fromFile = stringList(plist[key])
+            if !fromFile.isEmpty { return (fromFile, nil) }
         }
-        if let values = object as? [String] {
-            return (values, nil)
+        if Bundle.main.object(forInfoDictionaryKey: key) == nil {
+            return ([], "\(key) is missing from the built Info.plist.")
         }
-        if let values = object as? NSArray {
+        return ([], "\(key) was not a list of strings in the built Info.plist.")
+    }
+
+    private static func stringList(_ value: Any?) -> [String] {
+        if let values = value as? [String] { return values }
+        if let values = value as? NSArray {
             let strings = values.compactMap { $0 as? String }
-            if strings.count == values.count {
-                return (strings, nil)
-            }
+            if strings.count == values.count { return strings }
         }
-        return ([], "\(key) was \(String(describing: type(of: object))), not a list of strings.")
+        if let text = value as? String, !text.isEmpty { return [text] }
+        return []
     }
 
     private static func backgroundRegistration() -> (ok: Bool, detail: String) {
@@ -289,9 +346,38 @@ final class DebugRun: ObservableObject {
             return (true, "Background identifiers are in Info.plist. \(continued)")
         }
         var notes: [String] = []
-        if !missingIDs.isEmpty { notes.append("Missing \(missingIDs.joined(separator: ", ")).") }
+        if !missingIDs.isEmpty {
+            let found = identifiers.values.isEmpty ? "none" : identifiers.values.joined(separator: ", ")
+            notes.append("Missing \(missingIDs.joined(separator: ", ")). Info.plist lists \(found).")
+        }
         if !missingModes.isEmpty { notes.append("Missing UIBackgroundModes \(missingModes.joined(separator: ", ")).") }
         return (false, notes.joined(separator: " "))
+    }
+
+    private static func widgetData() -> (ok: Bool, detail: String) {
+        WidgetBridge.shared.writeNow()
+        let identifier = AppGroup.resolvedID()
+        let root = AppGroup.containerURL()
+        let snapshot = root.map { SnapshotStore.read(from: $0) } ?? .empty
+        let age: String
+        if snapshot.updatedAt == .distantPast {
+            age = "no snapshot"
+        } else {
+            age = "\(max(0, Int(Date().timeIntervalSince(snapshot.updatedAt))))s old"
+        }
+        let detail = "Group \(identifier). Container \(root == nil ? "unavailable" : "accessible"). Snapshot \(age), \(snapshot.videoCount) saved."
+        return (root != nil, detail)
+    }
+
+    private static func rangePrefix(_ url: URL) async throws -> (status: Int, data: Data) {
+        var request = URLRequest(url: url, timeoutInterval: 40)
+        request.setValue("bytes=0-\(RumbleSamplePick.prefixBytes - 1)", forHTTPHeaderField: "Range")
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://rumble.com/", forHTTPHeaderField: "Referer")
+        let status: Int
+        let data: Data
+        (status, data) = try await RangePrefix(limit: RumbleSamplePick.prefixBytes).fetch(request)
+        return (status, data)
     }
 
     private static func shortRumbleFile() async -> (url: URL?, detail: String) {
@@ -304,7 +390,7 @@ final class DebugRun: ObservableObject {
         }
         let page = ListingParser.parse(html: html, pageURL: Channel.videosPage)
         if page.challenged {
-            return (nil, "Rumble asked for a browser check, so no short progressive MP4 could be chosen.")
+            return (nil, "Rumble asked for a browser check, so no progressive MP4 could be chosen.")
         }
         let videos = page.items.filter { $0.disposition == .downloadable && !$0.watch.isEmpty }
         if videos.isEmpty {
@@ -313,17 +399,10 @@ final class DebugRun: ObservableObject {
         for item in videos {
             guard let watch = URL(string: item.watch) else { continue }
             guard let variants = try? await client.variants(for: watch) else { continue }
-            var sized = variants
-            for index in sized.indices {
-                let variant = sized[index]
-                let needsLength = variant.kind == "mp4" && !variant.audioOnly && !variant.timeline && variant.height > 0 && DownloadOffers.isDirectFile(variant.url) && variant.size <= 0
-                guard needsLength, let url = URL(string: variant.url), let length = await client.contentLength(url) else { continue }
-                sized[index].size = length
-            }
-            if let file = RumbleSamplePick.file(in: sized), let url = URL(string: file.url) {
+            if let file = RumbleSamplePick.progressiveFile(in: variants), let url = URL(string: file.url) {
                 return (url, "\(item.title) \(file.height)p")
             }
         }
-        return (nil, "No recent Videos-tab upload has one progressive MP4 under 20 MB.")
+        return (nil, "No recent Videos-tab upload published a progressive MP4.")
     }
 }

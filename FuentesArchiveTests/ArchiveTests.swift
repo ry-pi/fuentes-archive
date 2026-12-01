@@ -121,6 +121,7 @@ final class ArchiveTests: XCTestCase {
         let record = try decoder.decode(VideoRecord.self, from: Data(json.utf8))
         XCTAssertTrue(record.isAudio)
         XCTAssertEqual(record.playbackSeconds, 0)
+        XCTAssertFalse(record.watched)
         let video = """
         {"id":"2","permalink":"v2","title":"T","watchURL":"https://rumble.com/v2","disposition":"downloadable","status":"downloaded","progress":1,"bytesWritten":10,"bytesExpected":10,"relativePath":"Videos/talk.mp4","attemptCount":0,"segmentTotal":0,"segmentDone":0,"updatedAt":"2026-11-11T00:00:00Z","playbackSeconds":12.5}
         """
@@ -292,6 +293,7 @@ final class ArchiveTests: XCTestCase {
         let saved = try sampleRecord(status: "downloaded")
         var withPlayback = saved
         withPlayback.playbackSeconds = 42.5
+        withPlayback.watched = true
         withPlayback.relativePath = "Videos/one.mp4"
         state.videos[saved.id] = withPlayback
         let payload = try ArchiveTransfer.parse(try ArchiveTransfer.exportData(state))
@@ -299,6 +301,8 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(payload.lastSync, state.lastSync)
         XCTAssertTrue(payload.settings.autoAudioOnly)
         XCTAssertEqual(payload.videos.first?.playbackSeconds, 42.5)
+        XCTAssertEqual(payload.videos.first?.watched, true)
+        XCTAssertTrue(ArchiveTransfer.imported(withPlayback, fileOnDisk: false, partialOnDisk: false).watched)
         let missing = ArchiveTransfer.imported(withPlayback, fileOnDisk: false, partialOnDisk: false)
         XCTAssertEqual(missing.status, .catalogued)
         XCTAssertNil(missing.relativePath)
@@ -421,11 +425,31 @@ final class ArchiveTests: XCTestCase {
     }
 
     func testShortRumbleSamplePicksOneProgressiveFile() {
-        let small = Variant(kind: "mp4", height: 360, bitrate: 400, size: 8_000_000, url: "https://example.com/short.mp4", timeline: false, audioOnly: false)
-        let huge = Variant(kind: "mp4", height: 1080, bitrate: 4000, size: 80_000_000, url: "https://example.com/long.mp4", timeline: false, audioOnly: false)
+        let small = Variant(kind: "mp4", height: 360, bitrate: 400, size: 80_000_000, url: "https://example.com/short.mp4", timeline: false, audioOnly: false)
+        let huge = Variant(kind: "mp4", height: 1080, bitrate: 4000, size: 800_000_000, url: "https://example.com/long.mp4", timeline: false, audioOnly: false)
         let playlist = Variant(kind: "hls", height: 360, bitrate: 400, size: 1_000_000, url: "https://example.com/playlist.m3u8", timeline: false, audioOnly: false)
-        XCTAssertEqual(RumbleSamplePick.file(in: [huge, playlist, small])?.url ?? "", small.url)
-        XCTAssertNil(RumbleSamplePick.file(in: [huge, playlist]))
+        XCTAssertEqual(RumbleSamplePick.progressiveFile(in: [huge, playlist, small])?.url ?? "", small.url)
+        XCTAssertNil(RumbleSamplePick.progressiveFile(in: [playlist]))
+        var header = Data([0, 0, 0, 0x18])
+        header.append(Data("ftypisom".utf8))
+        XCTAssertTrue(RumbleSamplePick.containsFtyp(header))
+        XCTAssertFalse(RumbleSamplePick.containsFtyp(Data("not a movie".utf8)))
+    }
+
+    func testWatchedMarkStaysInsideTheLastTwoMinutes() {
+        XCTAssertFalse(WatchMark.reached(seconds: 10, itemDuration: 3600, catalogDuration: nil, finished: false))
+        XCTAssertTrue(WatchMark.reached(seconds: 3500, itemDuration: 3600, catalogDuration: nil, finished: false))
+        XCTAssertTrue(WatchMark.reached(seconds: 1, itemDuration: 0, catalogDuration: 90, finished: false))
+        XCTAssertTrue(WatchMark.reached(seconds: 12, itemDuration: 0, catalogDuration: nil, finished: true))
+        XCTAssertFalse(WatchMark.reached(seconds: 0, itemDuration: 30, catalogDuration: nil, finished: false))
+    }
+
+    func testAppGroupCandidatesIncludeSignedGroupIDs() {
+        let binary = Data("entitlement group.ABCDE12345.com.local.fuentesarchive end".utf8)
+        let ids = AppGroup.candidateIDs(provisionData: [], binaryData: [binary], plistGroups: [AppGroup.fallback])
+        XCTAssertEqual(ids.first ?? "", "group.ABCDE12345.com.local.fuentesarchive")
+        XCTAssertTrue(ids.contains(AppGroup.fallback))
+        XCTAssertTrue(ids.contains("group.ABCDE12345.com.local.fuentesarchive"))
     }
 
     func testYouTubeDecodeErrorIncludesTheMissingKey() {

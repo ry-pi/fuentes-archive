@@ -16,8 +16,11 @@ struct FuentesArchiveApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.syncIfStale()
+                WidgetBridge.shared.refreshSnapshot(force: true)
                 WidgetBridge.shared.syncActivity(force: true)
                 BackgroundScheduler.scheduleAll()
+            } else if phase == .background {
+                WidgetBridge.shared.refreshSnapshot(force: true)
             }
         }
     }

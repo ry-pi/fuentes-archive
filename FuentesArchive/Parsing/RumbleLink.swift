@@ -100,7 +100,7 @@ enum Retention {
     static func removable(_ records: [VideoRecord], settings: Settings, now: Date) -> [String] {
         records.compactMap { record in
             guard record.status == .downloaded, record.relativePath != nil, !record.manuallyAdded else { return nil }
-            let watched = record.duration.map { duration in duration > 30 && record.playbackSeconds >= duration * 0.9 } ?? false
+            let watched = record.watched || (record.duration.map { duration in duration > 30 && record.playbackSeconds >= duration * 0.9 } ?? false)
             if settings.deleteWatched && watched { return record.id }
             if settings.deleteAfterDays > 0 {
                 let age = now.timeIntervalSince(record.updatedAt)

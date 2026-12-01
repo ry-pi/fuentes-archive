@@ -237,17 +237,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func rememberPlayback(_ id: String, seconds: Double) {
-        guard snapshot.settings.rememberPlayback else { return }
+    func rememberPlayback(_ id: String, seconds: Double, duration: Double = 0, finished: Bool = false) {
+        var shouldDelete = false
         LibraryStore.shared.update { state in
             guard var record = state.videos[id] else { return }
-            record.playbackSeconds = seconds
+            if state.settings.rememberPlayback {
+                record.playbackSeconds = seconds
+            }
+            if WatchMark.reached(seconds: seconds, itemDuration: duration, catalogDuration: record.duration, finished: finished) {
+                record.watched = true
+            }
+            let playbackDuration = duration > 0 ? duration : (record.duration ?? 0)
+            shouldDelete = state.settings.deleteWatched && !record.manuallyAdded && playbackDuration > 30 && seconds >= playbackDuration * 0.9
             state.videos[id] = record
         }
-        guard snapshot.settings.deleteWatched, let record = snapshot.videos[id], !record.manuallyAdded, let duration = record.duration, duration > 30 else { return }
-        if seconds >= duration * 0.9 {
-            deleteFile(id)
-        }
+        if shouldDelete { deleteFile(id) }
     }
 
     func downloadRows() -> [VideoRecord] {
@@ -439,6 +443,7 @@ final class AppModel: ObservableObject {
                 for video in payload.videos {
                     if var existing = state.videos[video.id] {
                         existing.playbackSeconds = max(existing.playbackSeconds, video.playbackSeconds)
+                        existing.watched = existing.watched || video.watched
                         existing.title = video.title
                         existing.published = video.published ?? existing.published
                         state.videos[video.id] = existing
@@ -580,6 +585,7 @@ final class AppModel: ObservableObject {
             DebugLog.event("sync \(trigger) error \(error.localizedDescription)")
         }
         BackgroundScheduler.scheduleAll()
+        WidgetBridge.shared.refreshSnapshot(force: true)
     }
 
     private func upsert(_ item: ListedVideo) {

@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 import WidgetKit
 
 final class WidgetBridge {
@@ -31,41 +32,10 @@ final class WidgetBridge {
         let generation = snapshotGeneration
         let state = LibraryStore.shared.snapshot()
         DispatchQueue.global(qos: .utility).async {
-            let footprint = DiskUsage.current()
+            let snapshot = self.makeSnapshot(state)
             let saved = state.videos.values
                 .filter { $0.status == .downloaded && $0.relativePath != nil }
                 .sorted { ($0.published ?? $0.updatedAt) > ($1.published ?? $1.updatedAt) }
-            let active = state.videos.values
-                .filter { $0.status == .downloading }
-                .sorted { $0.updatedAt > $1.updatedAt }
-            let queued = state.videos.values.filter { $0.status == .queued || $0.status == .downloading }
-            let current = active.first
-            let root = AppGroup.containerURL()
-            let videos = saved.prefix(8).map { record in
-                SnapshotVideo(
-                    id: record.id,
-                    title: record.title,
-                    published: record.published,
-                    duration: record.duration,
-                    isAudio: record.isAudio,
-                    hasThumbnail: root.map { FileManager.default.fileExists(atPath: SnapshotStore.thumbnailURL(id: record.id, root: $0).path) } ?? false
-                )
-            }
-            let snapshot = ArchiveSnapshot(
-                updatedAt: Date(),
-                lastSync: state.lastSync,
-                videoCount: saved.count,
-                downloadCount: queued.count,
-                appBytes: footprint.app,
-                downloadBytes: footprint.downloads,
-                activeTitle: current?.title ?? "",
-                activePercent: current?.progress ?? 0,
-                activeBytesWritten: current?.bytesWritten ?? 0,
-                activeBytesExpected: current?.bytesExpected ?? 0,
-                activeSpeed: current?.bytesPerSecond ?? 0,
-                queueCount: queued.count,
-                videos: Array(videos)
-            )
             DispatchQueue.main.async {
                 guard generation == self.snapshotGeneration else { return }
                 SnapshotStore.save(snapshot)
@@ -73,6 +43,52 @@ final class WidgetBridge {
                 self.fetchThumbnails(Array(saved.prefix(6)))
             }
         }
+    }
+
+    /// Writes the snapshot on the caller and reloads widget timelines. Used by the debug step.
+    func writeNow() {
+        lastSnapshot = Date()
+        snapshotGeneration += 1
+        SnapshotStore.save(makeSnapshot(LibraryStore.shared.snapshot()))
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func makeSnapshot(_ state: LibraryState) -> ArchiveSnapshot {
+        let footprint = DiskUsage.current()
+        let saved = state.videos.values
+            .filter { $0.status == .downloaded && $0.relativePath != nil }
+            .sorted { ($0.published ?? $0.updatedAt) > ($1.published ?? $1.updatedAt) }
+        let active = state.videos.values
+            .filter { $0.status == .downloading }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        let queued = state.videos.values.filter { $0.status == .queued || $0.status == .downloading }
+        let current = active.first
+        let root = AppGroup.containerURL()
+        let videos = saved.prefix(8).map { record in
+            SnapshotVideo(
+                id: record.id,
+                title: record.title,
+                published: record.published,
+                duration: record.duration,
+                isAudio: record.isAudio,
+                hasThumbnail: root.map { FileManager.default.fileExists(atPath: SnapshotStore.thumbnailURL(id: record.id, root: $0).path) } ?? false
+            )
+        }
+        return ArchiveSnapshot(
+            updatedAt: Date(),
+            lastSync: state.lastSync,
+            videoCount: saved.count,
+            downloadCount: queued.count,
+            appBytes: footprint.app,
+            downloadBytes: footprint.downloads,
+            activeTitle: current?.title ?? "",
+            activePercent: current?.progress ?? 0,
+            activeBytesWritten: current?.bytesWritten ?? 0,
+            activeBytesExpected: current?.bytesExpected ?? 0,
+            activeSpeed: current?.bytesPerSecond ?? 0,
+            queueCount: queued.count,
+            videos: Array(videos)
+        )
     }
 
     func syncActivity(force: Bool) {
@@ -109,11 +125,25 @@ final class WidgetBridge {
             guard let text = video.thumbnailURL, let url = URL(string: text) else { continue }
             thumbs.dataTask(with: url) { data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard let data, (200..<300).contains(status) else { return }
-                try? data.write(to: destination, options: .atomic)
+                guard let data, (200..<300).contains(status), let small = Self.smallThumbnail(data) else { return }
+                try? small.write(to: destination, options: .atomic)
                 DispatchQueue.main.async { WidgetCenter.shared.reloadAllTimelines() }
             }.resume()
         }
+    }
+
+    /// Widgets only keep a thumbnail when it stays small enough for the shared container.
+    static func smallThumbnail(_ data: Data) -> Data? {
+        let limit = 180_000
+        if data.count <= limit { return data }
+        guard let image = UIImage(data: data) else { return nil }
+        let longest: CGFloat = 360
+        let scale = min(1, longest / max(image.size.width, image.size.height, 1))
+        let size = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let drawn = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpeg = drawn.jpegData(compressionQuality: 0.6), jpeg.count <= limit else { return nil }
+        return jpeg
     }
 }
 

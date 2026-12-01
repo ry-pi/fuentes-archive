@@ -87,6 +87,8 @@ struct VideoRecord: Codable, Identifiable, Equatable {
     var playbackSeconds: Double = 0
     /// Pasted from a link. Sync and automatic cleanup leave it alone.
     var manuallyAdded: Bool = false
+    /// Set once playback finishes or gets within two minutes of the end. Nothing clears this.
+    var watched: Bool = false
 
     var isAudio: Bool {
         if request?.audioOnly == true { return true }
@@ -98,10 +100,10 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         case id, permalink, title, watchURL, thumbnailURL, published, duration, views, channelName
         case disposition, status, progress, bytesWritten, bytesExpected, relativePath, qualityLabel
         case errorMessage, attemptCount, nextRetryAt, segmentTotal, segmentDone, updatedAt
-        case request, bytesPerSecond, playbackSeconds, manuallyAdded
+        case request, bytesPerSecond, playbackSeconds, manuallyAdded, watched
     }
 
-    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false) {
+    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false, watched: Bool = false) {
         self.id = id
         self.permalink = permalink
         self.title = title
@@ -128,6 +130,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         self.bytesPerSecond = bytesPerSecond
         self.playbackSeconds = playbackSeconds
         self.manuallyAdded = manuallyAdded
+        self.watched = watched
     }
 
     init(from decoder: Decoder) throws {
@@ -158,6 +161,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         bytesPerSecond = try container.decodeIfPresent(Double.self, forKey: .bytesPerSecond) ?? 0
         playbackSeconds = try container.decodeIfPresent(Double.self, forKey: .playbackSeconds) ?? 0
         manuallyAdded = try container.decodeIfPresent(Bool.self, forKey: .manuallyAdded) ?? false
+        watched = try container.decodeIfPresent(Bool.self, forKey: .watched) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -188,6 +192,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         try container.encode(bytesPerSecond, forKey: .bytesPerSecond)
         try container.encode(playbackSeconds, forKey: .playbackSeconds)
         try container.encode(manuallyAdded, forKey: .manuallyAdded)
+        try container.encode(watched, forKey: .watched)
     }
 }
 
@@ -557,6 +562,19 @@ enum LibraryEdit {
         guard var record = videos[id] else { return }
         body(&record)
         videos[id] = record
+    }
+}
+
+enum WatchMark {
+    static let window: Double = 120
+
+    /// True once playback finishes, or the playhead is inside the last two minutes.
+    static func reached(seconds: Double, itemDuration: Double, catalogDuration: Double?, finished: Bool) -> Bool {
+        if finished { return true }
+        guard seconds.isFinite, seconds > 0 else { return false }
+        if itemDuration.isFinite, itemDuration > 0, itemDuration - seconds <= window { return true }
+        if let catalogDuration, catalogDuration.isFinite, catalogDuration > 0, catalogDuration - seconds <= window { return true }
+        return false
     }
 }
 

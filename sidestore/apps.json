@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.5",
+          "buildVersion": "16",
+          "date": "2026-12-01T13:30:00Z",
+          "localizedDescription": "Watched videos keep a red checkmark. Widgets read a snapshot from the App Group SideStore actually signed. The debug test checks a few megabytes of a Rumble MP4 and reports widget data.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.5-16/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.4",
           "buildVersion": "15",
           "date": "2026-11-30T19:30:00Z",

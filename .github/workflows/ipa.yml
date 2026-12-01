@@ -71,6 +71,32 @@ jobs:
             CODE_SIGN_IDENTITY=""
       - name: Unsigned IPA
         run: bash scripts/build-unsigned-ipa.sh
+      - name: Built Info.plist background identifiers
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/ipa-plist
+          unzip -o -q build/FuentesArchive-unsigned.ipa 'Payload/*.app/Info.plist' -d /tmp/ipa-plist
+          PL=$(ls /tmp/ipa-plist/Payload/*.app/Info.plist)
+          echo "Built Info.plist:"
+          plutil -p "$PL"
+          python3 - "$PL" << 'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as handle:
+              info = plistlib.load(handle)
+          required = [
+              "com.local.fuentesarchive.refresh",
+              "com.local.fuentesarchive.processing",
+              "com.local.fuentesarchive.continued",
+          ]
+          found = info.get("BGTaskSchedulerPermittedIdentifiers")
+          if not isinstance(found, list) or any(item not in found for item in required):
+              sys.exit(f"BGTaskSchedulerPermittedIdentifiers missing {required}; found {found!r}")
+          modes = info.get("UIBackgroundModes") or []
+          for mode in ("fetch", "processing"):
+              if mode not in modes:
+                  sys.exit(f"UIBackgroundModes missing {mode}; found {modes!r}")
+          print("BGTaskSchedulerPermittedIdentifiers", found)
+          PY
       - name: Upload IPA
         uses: actions/upload-artifact@v6
         with:

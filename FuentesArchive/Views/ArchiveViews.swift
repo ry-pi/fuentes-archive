@@ -441,6 +441,15 @@ struct VideoRow: View {
                     ProgressView(value: video.progress)
                         .tint(Theme.gold)
                 }
+                if video.watched {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.gold)
+                            .accessibilityLabel("Watched")
+                    }
+                }
             }
         }
         .padding(.vertical, 4)

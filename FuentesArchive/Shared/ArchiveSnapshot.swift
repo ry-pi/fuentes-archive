@@ -71,45 +71,164 @@ enum ArchiveLink {
 
 enum AppGroup {
     static let fallback = "group.com.local.fuentesarchive"
+    static let baseName = "fuentesarchive"
     static let plistKey = "ArchiveAppGroup"
+    private static var cachedID: String?
 
+    /// The group SideStore actually signed, not the string baked into Info.plist.
     static func resolvedID(bundle: Bundle = .main, fileManager: FileManager = .default) -> String {
-        let fromProvision = groupIDs(inProvisionOf: bundle)
-        for identifier in fromProvision where containerExists(identifier, fileManager: fileManager) {
-            return identifier
+        if let cachedID, fileManager.containerURL(forSecurityApplicationGroupIdentifier: cachedID) != nil {
+            return cachedID
         }
-        if let listed = bundle.object(forInfoDictionaryKey: plistKey) as? String, containerExists(listed, fileManager: fileManager) {
-            return listed
+        let candidates = candidateIDs(bundle: bundle)
+        let open = candidates.filter { identifier in
+            identifier.contains(baseName) && fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) != nil
         }
-        if let listed = bundle.object(forInfoDictionaryKey: plistKey) as? String, !listed.isEmpty {
-            return listed
-        }
-        return fromProvision.first ?? fallback
+        let chosen = open.first { identifier in
+            guard let root = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { return false }
+            return fileManager.fileExists(atPath: root.appendingPathComponent(SnapshotStore.fileName).path)
+        } ?? open.first ?? candidates.first { $0.contains(baseName) } ?? fallback
+        if open.contains(chosen) { cachedID = chosen }
+        return chosen
     }
 
     static func containerURL(bundle: Bundle = .main, fileManager: FileManager = .default) -> URL? {
-        let identifier = resolvedID(bundle: bundle, fileManager: fileManager)
-        return fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+        fileManager.containerURL(forSecurityApplicationGroupIdentifier: resolvedID(bundle: bundle, fileManager: fileManager))
+    }
+
+    static func candidateIDs(bundle: Bundle) -> [String] {
+        let bundles = relatedBundles(bundle)
+        var provisions: [Data] = []
+        var binaries: [Data] = []
+        var listed: [String] = []
+        for item in bundles {
+            if let url = item.url(forResource: "embedded", withExtension: "mobileprovision"),
+               let data = try? Data(contentsOf: url) {
+                provisions.append(data)
+            }
+            if let url = item.executableURL, let data = try? Data(contentsOf: url) {
+                binaries.append(data)
+            }
+            if let value = item.object(forInfoDictionaryKey: plistKey) as? String {
+                listed.append(value)
+            }
+        }
+        return candidateIDs(provisionData: provisions, binaryData: binaries, plistGroups: listed)
+    }
+
+    static func candidateIDs(provisionData: [Data], binaryData: [Data], plistGroups: [String]) -> [String] {
+        var ids: [String] = []
+        func add(_ values: [String]) {
+            for value in values {
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.contains(baseName), !ids.contains(trimmed) else { continue }
+                ids.append(trimmed)
+            }
+        }
+        for data in provisionData {
+            add(groupIDs(inProvision: data))
+            add(prefixedGuesses(teamIDs: teamIDs(inProvision: data)))
+        }
+        for data in binaryData {
+            add(groupIDs(inBinary: data))
+        }
+        add(plistGroups)
+        add(prefixedGuesses(teamIDs: teamIDs(inBinaries: binaryData)))
+        add([fallback])
+        return ids
     }
 
     static func groupIDs(inProvision data: Data) -> [String] {
+        guard let plist = plistSlice(data),
+              let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
+        return strings(entitlements["com.apple.security.application-groups"])
+    }
+
+    static func teamIDs(inProvision data: Data) -> [String] {
+        guard let plist = plistSlice(data) else { return [] }
+        var ids = strings(plist["ApplicationIdentifierPrefix"]) + strings(plist["TeamIdentifier"])
+        if let application = plist["Entitlements"] as? [String: Any],
+           let raw = application["application-identifier"] as? String,
+           let team = raw.split(separator: ".").first {
+            ids.append(String(team))
+        }
+        return ids
+    }
+
+    static func groupIDs(inBinary data: Data) -> [String] {
+        let needle = Data("group.".utf8)
+        var found: [String] = []
+        var index = data.startIndex
+        while let range = data[index...].range(of: needle) {
+            var end = range.upperBound
+            while end < data.endIndex {
+                let byte = data[end]
+                let ok = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte == 46 || byte == 45 || byte == 95
+                if !ok { break }
+                end = data.index(after: end)
+            }
+            if let token = String(data: data[range.lowerBound..<end], encoding: .utf8), token.contains(baseName), !found.contains(token) {
+                found.append(token)
+            }
+            index = end
+            if found.count > 12 { break }
+        }
+        return found
+    }
+
+    static func prefixedGuesses(teamIDs: [String]) -> [String] {
+        var guesses: [String] = []
+        for team in teamIDs where team.count >= 8 {
+            guesses.append("group.\(team).com.local.fuentesarchive")
+            guesses.append("group.\(team)com.local.fuentesarchive")
+            guesses.append("group.\(team).\(fallback)")
+        }
+        return guesses
+    }
+
+    private static func teamIDs(inBinaries data: [Data]) -> [String] {
+        var teams: [String] = []
+        let needle = Data("application-identifier".utf8)
+        for blob in data {
+            guard let range = blob.range(of: needle) else { continue }
+            let end = min(blob.endIndex, range.upperBound + 80)
+            guard let text = String(data: blob[range.upperBound..<end], encoding: .isoLatin1) else { continue }
+            let token = text.split { !$0.isLetter && !$0.isNumber && $0 != "." }.first.map(String.init) ?? ""
+            if let team = token.split(separator: ".").first, team.count >= 8 {
+                teams.append(String(team))
+            }
+        }
+        return teams
+    }
+
+    private static func relatedBundles(_ bundle: Bundle) -> [Bundle] {
+        var bundles = [bundle]
+        if bundle.bundleURL.pathExtension == "appex" {
+            let appURL = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            if let app = Bundle(url: appURL) { bundles.append(app) }
+        }
+        let plugins = bundle.bundleURL.appendingPathComponent("PlugIns", isDirectory: true)
+        if let entries = try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil) {
+            for entry in entries where entry.pathExtension == "appex" {
+                if let ext = Bundle(url: entry) { bundles.append(ext) }
+            }
+        }
+        return bundles
+    }
+
+    private static func plistSlice(_ data: Data) -> [String: Any]? {
         guard let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8)) else { return [] }
+              let end = data.range(of: Data("</plist>".utf8)),
+              start.lowerBound < end.upperBound else { return nil }
         let slice = data[start.lowerBound..<end.upperBound]
-        guard let plist = try? PropertyListSerialization.propertyList(from: Data(slice), format: nil) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
-        return groups
+        return try? PropertyListSerialization.propertyList(from: Data(slice), format: nil) as? [String: Any]
     }
 
-    static func groupIDs(inProvisionOf bundle: Bundle) -> [String] {
-        guard let url = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url) else { return [] }
-        return groupIDs(inProvision: data)
-    }
-
-    private static func containerExists(_ identifier: String, fileManager: FileManager) -> Bool {
-        fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) != nil
+    private static func strings(_ value: Any?) -> [String] {
+        if let values = value as? [String] { return values }
+        if let values = value as? [Any] { return values.compactMap { $0 as? String } }
+        if let text = value as? String { return [text] }
+        return []
     }
 }
 
