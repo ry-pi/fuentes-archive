@@ -12,16 +12,27 @@ enum DebugSamples {
 enum RumbleSamplePick {
     static let prefixBytes = 3 * 1024 * 1024
 
-    /// Lowest direct progressive MP4. The debug step only reads the first few megabytes.
+    /// Any MP4-looking rendition: direct ua/mp4, a tar URL that points at mp4, or a format whose URL contains .mp4.
     static func progressiveFile(in variants: [Variant]) -> Variant? {
         let files = variants.filter { variant in
-            variant.kind == "mp4"
-                && !variant.audioOnly
-                && !variant.timeline
-                && variant.height > 0
-                && DownloadOffers.isDirectFile(variant.url)
+            guard !variant.timeline, !variant.url.isEmpty else { return false }
+            let url = variant.url.lowercased()
+            if variant.kind == "mp4" || url.contains(".mp4") { return true }
+            if variant.kind == "tar", url.contains("mp4") { return true }
+            return false
         }
-        return files.min { $0.height < $1.height }
+        return files.min { left, right in
+            let leftRank = left.kind == "mp4" ? 0 : 1
+            let rightRank = right.kind == "mp4" ? 0 : 1
+            if leftRank != rightRank { return leftRank < rightRank }
+            return left.height < right.height
+        }
+    }
+
+    static func playlist(in variants: [Variant]) -> Variant? {
+        variants.first { variant in
+            !variant.timeline && !variant.url.isEmpty && (variant.kind == "hls" || variant.url.lowercased().contains(".m3u8"))
+        }
     }
 
     static func containsFtyp(_ data: Data) -> Bool {
@@ -249,14 +260,19 @@ final class DebugRun: ObservableObject {
         do {
             let remote: URL
             if rumble {
-                let picked = await shortRumbleFile()
-                guard let url = picked.url else { return (false, picked.detail) }
-                let prefix = try await rangePrefix(url)
-                guard prefix.data.count > 8 else { return (false, "The range request returned \(prefix.data.count) bytes.") }
-                guard RumbleSamplePick.containsFtyp(prefix.data) else {
-                    return (false, "HTTP \(prefix.status) returned \(prefix.data.count) bytes without an ftyp box.")
+                switch await rumbleSample() {
+                case let .mp4(url, detail):
+                    let prefix = try await rangePrefix(url)
+                    guard prefix.data.count > 8 else { return (false, "The range request returned \(prefix.data.count) bytes.") }
+                    guard RumbleSamplePick.containsFtyp(prefix.data) else {
+                        return (false, "HTTP \(prefix.status) returned \(prefix.data.count) bytes without an ftyp box.")
+                    }
+                    return (true, "\(detail). \(prefix.data.count) bytes, ftyp found, deleted.")
+                case let .playlist(detail):
+                    return (true, detail)
+                case let .none(detail):
+                    return (false, detail)
                 }
-                return (true, "\(picked.detail). \(prefix.data.count) bytes, ftyp found, deleted.")
             }
             let resolved = try await YouTubeArchive.resolve(raw: "https://www.youtube.com/watch?v=\(DebugSamples.youtubeID)", capHeight: 360)
             remote = resolved.streamURL
@@ -327,46 +343,41 @@ final class DebugRun: ObservableObject {
     }
 
     private static func backgroundRegistration() -> (ok: Bool, detail: String) {
-        let identifiers = infoStrings("BGTaskSchedulerPermittedIdentifiers")
-        if let problem = identifiers.problem { return (false, problem) }
         let modes = infoStrings("UIBackgroundModes")
         if let problem = modes.problem { return (false, problem) }
-        var required = [BackgroundScheduler.refreshID, BackgroundScheduler.processingID]
+        let resolved = BackgroundTaskIDs.current()
+        var missing = [BackgroundTaskIDs.refreshSuffix, BackgroundTaskIDs.processingSuffix]
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            required.append(ContinuedDownloads.identifier)
+            missing.append(BackgroundTaskIDs.continuedSuffix)
         }
         #endif
-        let missingIDs = required.filter { !identifiers.values.contains($0) }
+        missing = missing.filter { resolved.missingSuffixes.contains($0) }
         let missingModes = ["fetch", "processing"].filter { !modes.values.contains($0) }
-        if missingIDs.isEmpty && missingModes.isEmpty {
-            let continued = required.contains(ContinuedDownloads.identifier)
-                ? "Continued processing is registered."
-                : "Continued processing is not registered on this iOS version."
-            return (true, "Background identifiers are in Info.plist. \(continued)")
+        let launch = BackgroundScheduler.registered
+        let launched = launch.refresh == nil && launch.processing == nil ? "" : " Launch registered \(launch.report)."
+        let used = "Using \(resolved.report). Permitted \(resolved.permitted.isEmpty ? "none" : resolved.permitted.joined(separator: ", ")).\(launched)"
+        if missing.isEmpty && missingModes.isEmpty {
+            return (true, used)
         }
-        var notes: [String] = []
-        if !missingIDs.isEmpty {
-            let found = identifiers.values.isEmpty ? "none" : identifiers.values.joined(separator: ", ")
-            notes.append("Missing \(missingIDs.joined(separator: ", ")). Info.plist lists \(found).")
-        }
+        var notes = [used]
+        if !missing.isEmpty { notes.append("Missing suffix \(missing.joined(separator: ", ")).") }
         if !missingModes.isEmpty { notes.append("Missing UIBackgroundModes \(missingModes.joined(separator: ", ")).") }
         return (false, notes.joined(separator: " "))
     }
 
     private static func widgetData() -> (ok: Bool, detail: String) {
         WidgetBridge.shared.writeNow()
-        let identifier = AppGroup.resolvedID()
-        let root = AppGroup.containerURL()
-        let snapshot = root.map { SnapshotStore.read(from: $0) } ?? .empty
+        let report = AppGroup.inspect(force: true)
+        let read = SnapshotStore.loadRead()
         let age: String
-        if snapshot.updatedAt == .distantPast {
+        if read.snapshot.updatedAt == .distantPast {
             age = "no snapshot"
         } else {
-            age = "\(max(0, Int(Date().timeIntervalSince(snapshot.updatedAt))))s old"
+            age = "\(max(0, Int(Date().timeIntervalSince(read.snapshot.updatedAt))))s old"
         }
-        let detail = "Group \(identifier). Container \(root == nil ? "unavailable" : "accessible"). Snapshot \(age), \(snapshot.videoCount) saved."
-        return (root != nil, detail)
+        let detail = "\(report.summary)\nSnapshot \(age), \(read.snapshot.videoCount) saved."
+        return (report.containerURL != nil, detail)
     }
 
     private static func rangePrefix(_ url: URL) async throws -> (status: Int, data: Data) {
@@ -380,29 +391,68 @@ final class DebugRun: ObservableObject {
         return (status, data)
     }
 
-    private static func shortRumbleFile() async -> (url: URL?, detail: String) {
+    private enum RumbleSample {
+        case mp4(URL, String)
+        case playlist(String)
+        case none(String)
+    }
+
+    private static func rumbleSample() async -> RumbleSample {
         let client = RumbleClient()
-        let html: String
-        do {
-            html = try await client.fetchListing(Channel.videosPage)
-        } catch {
-            return (nil, "Could not read the Videos tab. \(error.localizedDescription)")
-        }
-        let page = ListingParser.parse(html: html, pageURL: Channel.videosPage)
-        if page.challenged {
-            return (nil, "Rumble asked for a browser check, so no progressive MP4 could be chosen.")
-        }
-        let videos = page.items.filter { $0.disposition == .downloadable && !$0.watch.isEmpty }
+        let videos = await rumbleUploads(client)
         if videos.isEmpty {
-            return (nil, "The Videos tab had no public uploads to check for a progressive MP4.")
+            return .none("No public uploads were found on the Videos, Live, or Shorts tabs.")
         }
-        for item in videos {
+        var playlist: (URL, String)?
+        let limit = min(videos.count, 40)
+        for item in videos.prefix(limit) {
             guard let watch = URL(string: item.watch) else { continue }
             guard let variants = try? await client.variants(for: watch) else { continue }
             if let file = RumbleSamplePick.progressiveFile(in: variants), let url = URL(string: file.url) {
-                return (url, "\(item.title) \(file.height)p")
+                let height = file.height > 0 ? " \(file.height)p" : ""
+                return .mp4(url, "\(item.title)\(height) \(file.kind)")
+            }
+            if playlist == nil, let hls = RumbleSamplePick.playlist(in: variants), let url = URL(string: hls.url) {
+                playlist = (url, item.title)
             }
         }
-        return (nil, "No recent Videos-tab upload published a progressive MP4.")
+        if let playlist {
+            do {
+                var request = URLRequest(url: playlist.0, timeoutInterval: 30)
+                request.setValue("https://rumble.com/", forHTTPHeaderField: "Referer")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let text = String(decoding: data.prefix(400), as: UTF8.self)
+                guard (200..<400).contains(status), text.contains("#EXTM3U") else {
+                    return .none("The HLS playlist for \(playlist.1) returned HTTP \(status) without #EXTM3U.")
+                }
+                return .playlist("\(playlist.1). No progressive MP4. HLS playlist fetched.")
+            } catch {
+                return .none("The HLS playlist could not be fetched. \(error.localizedDescription)")
+            }
+        }
+        return .none("No downloadable Rumble file was found on the Videos, Live, or Shorts tabs.")
+    }
+
+    private static func rumbleUploads(_ client: RumbleClient) async -> [ListedVideo] {
+        let roots = [Channel.videosPage, Channel.livePage, Channel.shortsPage]
+        var videos: [ListedVideo] = []
+        var seen = Set<String>()
+        for root in roots {
+            var pageURL: URL? = root
+            var pages = 0
+            while let current = pageURL, pages < 3, videos.count < 40 {
+                pages += 1
+                guard let html = try? await client.fetchListing(current) else { break }
+                let page = ListingParser.parse(html: html, pageURL: current)
+                if page.challenged { break }
+                for item in page.items where !item.watch.isEmpty {
+                    let key = item.id.isEmpty ? item.watch : item.id
+                    if seen.insert(key).inserted { videos.append(item) }
+                }
+                pageURL = page.nextURL
+            }
+        }
+        return videos
     }
 }

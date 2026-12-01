@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.6",
+          "buildVersion": "17",
+          "date": "2026-12-01T23:50:00Z",
+          "localizedDescription": "Background tasks follow the identifiers SideStore rewrites. Widgets try every App Group variant and say when the group is unavailable. The Rumble debug sample accepts a partial MP4 or an HLS playlist.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.6-17/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.5",
           "buildVersion": "16",
           "date": "2026-12-01T13:30:00Z",

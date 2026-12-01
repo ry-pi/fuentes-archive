@@ -24,21 +24,39 @@ struct ArchiveWidgetsBundle: WidgetBundle {
 struct SnapshotEntry: TimelineEntry {
     var date: Date
     var snapshot: ArchiveSnapshot
+    var groupAvailable: Bool = true
 }
 
 struct SnapshotProvider: TimelineProvider {
     func placeholder(in context: Context) -> SnapshotEntry {
-        SnapshotEntry(date: Date(), snapshot: .placeholder)
+        SnapshotEntry(date: Date(), snapshot: .placeholder, groupAvailable: true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(SnapshotEntry(date: Date(), snapshot: SnapshotStore.load()))
+        completion(entry())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = SnapshotEntry(date: Date(), snapshot: SnapshotStore.load())
         let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        completion(Timeline(entries: [entry()], policy: .after(next)))
+    }
+
+    private func entry() -> SnapshotEntry {
+        let read = SnapshotStore.loadRead()
+        return SnapshotEntry(date: Date(), snapshot: read.snapshot, groupAvailable: read.available)
+    }
+}
+
+struct GroupUnavailableNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("App Group unavailable")
+                .font(.caption.weight(.semibold))
+            Text("Open the app once")
+                .font(.caption2)
+                .foregroundStyle(WidgetColor.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 

@@ -429,7 +429,10 @@ final class ArchiveTests: XCTestCase {
         let huge = Variant(kind: "mp4", height: 1080, bitrate: 4000, size: 800_000_000, url: "https://example.com/long.mp4", timeline: false, audioOnly: false)
         let playlist = Variant(kind: "hls", height: 360, bitrate: 400, size: 1_000_000, url: "https://example.com/playlist.m3u8", timeline: false, audioOnly: false)
         XCTAssertEqual(RumbleSamplePick.progressiveFile(in: [huge, playlist, small])?.url ?? "", small.url)
+        let tar = Variant(kind: "tar", height: 240, bitrate: 200, size: 0, url: "https://example.com/clip.mp4", timeline: false, audioOnly: false)
+        XCTAssertEqual(RumbleSamplePick.progressiveFile(in: [playlist, tar])?.url ?? "", tar.url)
         XCTAssertNil(RumbleSamplePick.progressiveFile(in: [playlist]))
+        XCTAssertEqual(RumbleSamplePick.playlist(in: [playlist])?.url ?? "", playlist.url)
         var header = Data([0, 0, 0, 0x18])
         header.append(Data("ftypisom".utf8))
         XCTAssertTrue(RumbleSamplePick.containsFtyp(header))
@@ -450,6 +453,50 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(ids.first ?? "", "group.ABCDE12345.com.local.fuentesarchive")
         XCTAssertTrue(ids.contains(AppGroup.fallback))
         XCTAssertTrue(ids.contains("group.ABCDE12345.com.local.fuentesarchive"))
+        let sidestore = AppGroup.candidateIDs(
+            provisionData: [],
+            binaryData: [],
+            plistGroups: [],
+            bundleIDs: ["com.local.fuentesarchive.3RXRHWMP6P"]
+        )
+        XCTAssertTrue(sidestore.contains("group.com.local.fuentesarchive"))
+        XCTAssertTrue(sidestore.contains("group.3RXRHWMP6P.com.local.fuentesarchive"))
+        XCTAssertTrue(sidestore.contains("group.com.local.fuentesarchive.3RXRHWMP6P"))
+        let permitted = [
+            "com.local.fuentesarchive.3RXRHWMP6P.refresh",
+            "com.local.fuentesarchive.3RXRHWMP6P.processing",
+            "com.local.fuentesarchive.3RXRHWMP6P.continued"
+        ]
+        XCTAssertEqual(BackgroundTaskIDs.identifier(withSuffix: "refresh", in: permitted), permitted[0])
+        XCTAssertEqual(BackgroundTaskIDs.identifier(withSuffix: "continued", in: permitted), permitted[2])
+        XCTAssertNil(BackgroundTaskIDs.identifier(withSuffix: "refresh", in: ["com.example.other"]))
+    }
+
+    func testCodeSignatureEntitlementsGroup() {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+        <key>com.apple.security.application-groups</key>
+        <array><string>group.com.local.fuentesarchive.3RXRHWMP6P</string></array>
+        </dict></plist>
+        """
+        let plist = Data(xml.utf8)
+        var entitlements = Data([0xfa, 0xde, 0x71, 0x71])
+        var length = UInt32(8 + plist.count).bigEndian
+        entitlements.append(Data(bytes: &length, count: 4))
+        entitlements.append(plist)
+        var blob = Data([0xfa, 0xde, 0x0c, 0xc0])
+        var total = UInt32(20 + entitlements.count).bigEndian
+        blob.append(Data(bytes: &total, count: 4))
+        var count = UInt32(1).bigEndian
+        blob.append(Data(bytes: &count, count: 4))
+        var slot = UInt32(5).bigEndian
+        blob.append(Data(bytes: &slot, count: 4))
+        var offset = UInt32(20).bigEndian
+        blob.append(Data(bytes: &offset, count: 4))
+        blob.append(entitlements)
+        XCTAssertEqual(AppGroup.groupsInSignature(blob) ?? [], ["group.com.local.fuentesarchive.3RXRHWMP6P"])
     }
 
     func testYouTubeDecodeErrorIncludesTheMissingKey() {

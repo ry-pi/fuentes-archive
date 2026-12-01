@@ -69,73 +69,194 @@ enum ArchiveLink {
     }
 }
 
+struct AppGroupAttempt: Equatable {
+    var id: String
+    var container: Bool
+    var defaults: Bool
+}
+
+struct AppGroupReport: Equatable {
+    var profileGroups: [String]
+    var binaryGroups: [String]
+    var attempts: [AppGroupAttempt]
+    var chosen: String?
+    var containerURL: URL?
+    var defaultsIdentifier: String?
+
+    var summary: String {
+        var lines: [String] = []
+        lines.append("Profile groups: \(profileGroups.isEmpty ? "none" : profileGroups.joined(separator: ", "))")
+        lines.append("Binary groups: \(binaryGroups.isEmpty ? "none" : binaryGroups.joined(separator: ", "))")
+        if attempts.isEmpty {
+            lines.append("No candidates.")
+        }
+        for attempt in attempts {
+            let container = attempt.container ? "container available" : "container unavailable"
+            let defaults = attempt.defaults ? "defaults available" : "defaults unavailable"
+            let mark = attempt.id == chosen ? " chosen" : ""
+            lines.append("\(attempt.id): \(container), \(defaults)\(mark)")
+        }
+        if chosen == nil { lines.append("Chosen: none") }
+        return lines.joined(separator: "\n")
+    }
+}
+
 enum AppGroup {
     static let fallback = "group.com.local.fuentesarchive"
     static let baseName = "fuentesarchive"
     static let plistKey = "ArchiveAppGroup"
-    private static var cachedID: String?
+    private static var cached: (path: String, report: AppGroupReport)?
 
-    /// The group SideStore actually signed, not the string baked into Info.plist.
     static func resolvedID(bundle: Bundle = .main, fileManager: FileManager = .default) -> String {
-        if let cachedID, fileManager.containerURL(forSecurityApplicationGroupIdentifier: cachedID) != nil {
-            return cachedID
-        }
-        let candidates = candidateIDs(bundle: bundle)
-        let open = candidates.filter { identifier in
-            identifier.contains(baseName) && fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) != nil
-        }
-        let chosen = open.first { identifier in
-            guard let root = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { return false }
-            return fileManager.fileExists(atPath: root.appendingPathComponent(SnapshotStore.fileName).path)
-        } ?? open.first ?? candidates.first { $0.contains(baseName) } ?? fallback
-        if open.contains(chosen) { cachedID = chosen }
-        return chosen
+        inspect(bundle: bundle, fileManager: fileManager).chosen ?? fallback
     }
 
     static func containerURL(bundle: Bundle = .main, fileManager: FileManager = .default) -> URL? {
-        fileManager.containerURL(forSecurityApplicationGroupIdentifier: resolvedID(bundle: bundle, fileManager: fileManager))
+        inspect(bundle: bundle, fileManager: fileManager).containerURL
     }
 
-    static func candidateIDs(bundle: Bundle) -> [String] {
+    static func inspect(bundle: Bundle = .main, fileManager: FileManager = .default, force: Bool = false) -> AppGroupReport {
+        if !force, let cached, cached.path == bundle.bundlePath { return cached.report }
         let bundles = relatedBundles(bundle)
         var provisions: [Data] = []
         var binaries: [Data] = []
         var listed: [String] = []
+        var bundleIDs: [String] = []
         for item in bundles {
             if let url = item.url(forResource: "embedded", withExtension: "mobileprovision"),
                let data = try? Data(contentsOf: url) {
                 provisions.append(data)
             }
-            if let url = item.executableURL, let data = try? Data(contentsOf: url) {
+            if let url = item.executableURL, let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
                 binaries.append(data)
             }
             if let value = item.object(forInfoDictionaryKey: plistKey) as? String {
                 listed.append(value)
             }
+            if let identifier = item.bundleIdentifier { bundleIDs.append(identifier) }
         }
-        return candidateIDs(provisionData: provisions, binaryData: binaries, plistGroups: listed)
+        var profileGroups: [String] = []
+        var binaryGroups: [String] = []
+        var teams: [String] = []
+        for data in provisions {
+            profileGroups.append(contentsOf: groupIDs(inProvision: data))
+            teams.append(contentsOf: teamIDs(inProvision: data))
+        }
+        for data in binaries {
+            binaryGroups.append(contentsOf: entitlementGroups(inMachO: data))
+            teams.append(contentsOf: teamIDs(inBinary: data))
+        }
+        let candidates = candidateIDs(
+            provisionData: provisions,
+            binaryData: binaries,
+            plistGroups: listed,
+            bundleIDs: bundleIDs,
+            knownTeams: teams
+        )
+        var attempts: [AppGroupAttempt] = []
+        var chosen: String?
+        var container: URL?
+        var defaultsID: String?
+        for identifier in candidates {
+            let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+            let defaults = UserDefaults(suiteName: identifier) != nil
+            attempts.append(AppGroupAttempt(id: identifier, container: url != nil, defaults: defaults))
+            if container == nil, let url {
+                chosen = identifier
+                container = url
+                if defaults { defaultsID = identifier }
+            }
+        }
+        if container == nil, let fallbackDefaults = attempts.first(where: { $0.defaults }) {
+            defaultsID = fallbackDefaults.id
+            chosen = fallbackDefaults.id
+        }
+        let report = AppGroupReport(
+            profileGroups: unique(profileGroups),
+            binaryGroups: unique(binaryGroups),
+            attempts: attempts,
+            chosen: chosen,
+            containerURL: container,
+            defaultsIdentifier: defaultsID
+        )
+        cached = (bundle.bundlePath, report)
+        return report
     }
 
-    static func candidateIDs(provisionData: [Data], binaryData: [Data], plistGroups: [String]) -> [String] {
+    static func candidateIDs(bundle: Bundle) -> [String] {
+        inspect(bundle: bundle).attempts.map(\.id)
+    }
+
+    static func candidateIDs(provisionData: [Data], binaryData: [Data], plistGroups: [String], bundleIDs: [String] = [], knownTeams: [String] = []) -> [String] {
         var ids: [String] = []
         func add(_ values: [String]) {
             for value in values {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.contains(baseName), !ids.contains(trimmed) else { continue }
+                guard trimmed.contains(baseName), !trimmed.contains("*"), !ids.contains(trimmed) else { continue }
                 ids.append(trimmed)
             }
         }
+        var teams = knownTeams
+        var profile: [String] = []
         for data in provisionData {
-            add(groupIDs(inProvision: data))
-            add(prefixedGuesses(teamIDs: teamIDs(inProvision: data)))
+            profile.append(contentsOf: groupIDs(inProvision: data))
+            teams.append(contentsOf: teamIDs(inProvision: data))
         }
+        var binary: [String] = []
         for data in binaryData {
-            add(groupIDs(inBinary: data))
+            binary.append(contentsOf: entitlementGroups(inMachO: data))
+            teams.append(contentsOf: teamIDs(inBinary: data))
         }
+        let bundles = bundleIDs.isEmpty ? ["com.local.fuentesarchive"] : bundleIDs
+        for identifier in bundles {
+            if let team = teamSuffix(in: identifier) { teams.append(team) }
+        }
+        add(expandWildcards(profile, teams: teams, bundleIDs: bundles))
+        add(expandWildcards(binary, teams: teams, bundleIDs: bundles))
         add(plistGroups)
-        add(prefixedGuesses(teamIDs: teamIDs(inBinaries: binaryData)))
         add([fallback])
+        add(variants(teams: unique(teams), bundleIDs: bundles))
         return ids
+    }
+
+    static func variants(teams: [String], bundleIDs: [String]) -> [String] {
+        var values: [String] = []
+        let bundles = bundleIDs + ["com.local.fuentesarchive"]
+        for team in teams where team.count >= 8 {
+            values.append("group.\(team).com.local.fuentesarchive")
+            values.append("group.com.local.fuentesarchive.\(team)")
+            for bundle in bundles {
+                values.append("group.\(team).\(bundle)")
+                values.append("group.\(bundle).\(team)")
+                values.append("group.\(bundle)")
+            }
+        }
+        return values
+    }
+
+    static func expandWildcards(_ groups: [String], teams: [String], bundleIDs: [String]) -> [String] {
+        var values: [String] = []
+        for group in groups {
+            if group.contains("*") {
+                values.append(fallback)
+                values.append(contentsOf: variants(teams: teams, bundleIDs: bundleIDs))
+            } else {
+                values.append(group)
+            }
+        }
+        return values
+    }
+
+    static func teamSuffix(in bundleID: String) -> String? {
+        for part in bundleID.split(separator: ".").reversed() {
+            let text = String(part)
+            guard text.count == 10 else { continue }
+            let team = text.allSatisfy { character in
+                character.isNumber || (character.isLetter && character.isUppercase)
+            }
+            if team { return text }
+        }
+        return nil
     }
 
     static func groupIDs(inProvision data: Data) -> [String] {
@@ -176,29 +297,89 @@ enum AppGroup {
         return found
     }
 
-    static func prefixedGuesses(teamIDs: [String]) -> [String] {
-        var guesses: [String] = []
-        for team in teamIDs where team.count >= 8 {
-            guesses.append("group.\(team).com.local.fuentesarchive")
-            guesses.append("group.\(team)com.local.fuentesarchive")
-            guesses.append("group.\(team).\(fallback)")
+    /// Groups named in the LC_CODE_SIGNATURE entitlements blob, then a string scan.
+    static func entitlementGroups(inMachO data: Data) -> [String] {
+        if let slice = codeSignatureSlice(data), let groups = groupsInSignature(slice), !groups.isEmpty {
+            return groups
         }
-        return guesses
+        return groupIDs(inBinary: data)
     }
 
-    private static func teamIDs(inBinaries data: [Data]) -> [String] {
-        var teams: [String] = []
-        let needle = Data("application-identifier".utf8)
-        for blob in data {
-            guard let range = blob.range(of: needle) else { continue }
-            let end = min(blob.endIndex, range.upperBound + 80)
-            guard let text = String(data: blob[range.upperBound..<end], encoding: .isoLatin1) else { continue }
-            let token = text.split { !$0.isLetter && !$0.isNumber && $0 != "." }.first.map(String.init) ?? ""
-            if let team = token.split(separator: ".").first, team.count >= 8 {
-                teams.append(String(team))
+    static func groupsInSignature(_ blob: Data) -> [String]? {
+        guard blob.count > 20, readBE(blob, 0) == 0xfade0cc0 else { return nil }
+        let count = Int(readBE(blob, 8))
+        for index in 0..<count {
+            let cursor = 12 + index * 8
+            guard cursor + 8 <= blob.count else { return nil }
+            let type = readBE(blob, cursor)
+            let offset = Int(readBE(blob, cursor + 4))
+            guard type == 5, offset >= 0, offset < blob.count else { continue }
+            var plist = blob.subdata(in: offset..<blob.count)
+            if plist.count > 8, readBE(plist, 0) == 0xfade7171 {
+                let length = Int(readBE(plist, 4))
+                let end = min(plist.count, max(8, length))
+                plist = plist.subdata(in: 8..<end)
             }
+            if let parsed = entitlementGroups(inPlist: plist), !parsed.isEmpty { return parsed }
         }
-        return teams
+        return nil
+    }
+
+    static func entitlementGroups(inPlist data: Data) -> [String]? {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
+        let groups = strings(plist["com.apple.security.application-groups"])
+        return groups.isEmpty ? nil : groups
+    }
+
+    static func teamIDs(inBinary data: Data) -> [String] {
+        guard let range = data.range(of: Data("application-identifier".utf8)) else { return [] }
+        let end = min(data.endIndex, range.upperBound + 80)
+        guard let text = String(data: data[range.upperBound..<end], encoding: .isoLatin1) else { return [] }
+        let token = text.split { !$0.isLetter && !$0.isNumber && $0 != "." }.first.map(String.init) ?? ""
+        if let team = token.split(separator: ".").first, team.count >= 8 { return [String(team)] }
+        return []
+    }
+
+    private static func codeSignatureSlice(_ data: Data) -> Data? {
+        var body = data
+        if data.count > 28, readBE(data, 0) == 0xcafebabe || readBE(data, 0) == 0xbebafeca {
+            let offset = Int(readBE(data, 16))
+            guard offset > 0, offset < data.count else { return nil }
+            body = data.subdata(in: offset..<data.count)
+        }
+        guard body.count > 32, readLE(body, 0) == 0xfeedfacf else { return nil }
+        let ncmds = Int(readLE(body, 16))
+        var cursor = 32
+        for _ in 0..<ncmds {
+            guard cursor + 16 <= body.count else { return nil }
+            let cmd = readLE(body, cursor)
+            let cmdsize = Int(readLE(body, cursor + 4))
+            if cmd == 0x1d {
+                let dataoff = Int(readLE(body, cursor + 8))
+                let datasize = Int(readLE(body, cursor + 12))
+                guard dataoff > 0, datasize > 0, dataoff + datasize <= body.count else { return nil }
+                return body.subdata(in: dataoff..<(dataoff + datasize))
+            }
+            if cmdsize < 8 { return nil }
+            cursor += cmdsize
+        }
+        return nil
+    }
+
+    private static func readLE(_ data: Data, _ offset: Int) -> UInt32 {
+        guard offset + 4 <= data.count else { return 0 }
+        return UInt32(data[offset]) | UInt32(data[offset + 1]) << 8 | UInt32(data[offset + 2]) << 16 | UInt32(data[offset + 3]) << 24
+    }
+
+    private static func readBE(_ data: Data, _ offset: Int) -> UInt32 {
+        guard offset + 4 <= data.count else { return 0 }
+        return UInt32(data[offset]) << 24 | UInt32(data[offset + 1]) << 16 | UInt32(data[offset + 2]) << 8 | UInt32(data[offset + 3])
+    }
+
+    private static func unique(_ values: [String]) -> [String] {
+        var ids: [String] = []
+        for value in values where !ids.contains(value) { ids.append(value) }
+        return ids
     }
 
     private static func relatedBundles(_ bundle: Bundle) -> [Bundle] {
@@ -232,33 +413,67 @@ enum AppGroup {
     }
 }
 
+struct SnapshotRead: Equatable {
+    var snapshot: ArchiveSnapshot
+    var available: Bool
+}
+
 enum SnapshotStore {
     static let fileName = "snapshot.json"
+    static let defaultsKey = "fuentesarchive.snapshot"
 
     static func write(_ snapshot: ArchiveSnapshot, to root: URL) throws {
         let url = root.appendingPathComponent(fileName)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(snapshot).write(to: url, options: .atomic)
+        let data = encoded(snapshot)
+        guard !data.isEmpty else { return }
+        try data.write(to: url, options: .atomic)
     }
 
     static func read(from root: URL) -> ArchiveSnapshot {
         let url = root.appendingPathComponent(fileName)
         guard let data = try? Data(contentsOf: url) else { return .empty }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode(ArchiveSnapshot.self, from: data)) ?? .empty
+        return decode(data) ?? .empty
     }
 
     static func save(_ snapshot: ArchiveSnapshot) {
-        guard let root = AppGroup.containerURL() else { return }
-        try? write(snapshot, to: root)
+        let report = AppGroup.inspect(force: true)
+        if let root = report.containerURL {
+            try? write(snapshot, to: root)
+        }
+        if let identifier = report.defaultsIdentifier ?? report.chosen, let defaults = UserDefaults(suiteName: identifier) {
+            defaults.set(encoded(snapshot), forKey: defaultsKey)
+        }
     }
 
     static func load(bundle: Bundle = .main) -> ArchiveSnapshot {
-        guard let root = AppGroup.containerURL(bundle: bundle) else { return .empty }
-        return read(from: root)
+        loadRead(bundle: bundle).snapshot
+    }
+
+    static func loadRead(bundle: Bundle = .main) -> SnapshotRead {
+        let report = AppGroup.inspect(bundle: bundle)
+        if let root = report.containerURL {
+            let snapshot = read(from: root)
+            if snapshot.updatedAt != .distantPast { return SnapshotRead(snapshot: snapshot, available: true) }
+        }
+        if let identifier = report.defaultsIdentifier ?? report.chosen,
+           let data = UserDefaults(suiteName: identifier)?.data(forKey: defaultsKey),
+           let snapshot = decode(data), snapshot.updatedAt != .distantPast {
+            return SnapshotRead(snapshot: snapshot, available: true)
+        }
+        return SnapshotRead(snapshot: .empty, available: report.containerURL != nil)
+    }
+
+    private static func encoded(_ snapshot: ArchiveSnapshot) -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return (try? encoder.encode(snapshot)) ?? Data()
+    }
+
+    private static func decode(_ data: Data) -> ArchiveSnapshot? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(ArchiveSnapshot.self, from: data)
     }
 
     static func thumbnailURL(id: String, root: URL) -> URL {

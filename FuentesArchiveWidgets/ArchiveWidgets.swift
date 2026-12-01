@@ -5,7 +5,7 @@ import WidgetKit
 struct LatestVideoWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "latest-video", provider: SnapshotProvider()) { entry in
-            LatestVideoView(video: entry.snapshot.videos.first)
+            LatestVideoView(video: entry.snapshot.videos.first, groupAvailable: entry.groupAvailable)
                 .archiveWidgetBackground()
         }
         .configurationDisplayName("Latest video")
@@ -30,7 +30,7 @@ struct DownloadRingWidget: Widget {
 struct LatestThreeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "latest-three", provider: SnapshotProvider()) { entry in
-            LatestThreeView(videos: Array(entry.snapshot.videos.prefix(3)))
+            LatestThreeView(videos: Array(entry.snapshot.videos.prefix(3)), groupAvailable: entry.groupAvailable)
                 .archiveWidgetBackground()
         }
         .configurationDisplayName("Latest three")
@@ -42,7 +42,7 @@ struct LatestThreeWidget: Widget {
 struct StatsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "archive-stats", provider: SnapshotProvider()) { entry in
-            StatsView(snapshot: entry.snapshot)
+            StatsView(snapshot: entry.snapshot, groupAvailable: entry.groupAvailable)
                 .widgetURL(ArchiveLink.videos)
                 .archiveWidgetBackground()
         }
@@ -55,7 +55,7 @@ struct StatsWidget: Widget {
 struct ArchiveListWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "archive-list", provider: SnapshotProvider()) { entry in
-            ArchiveListView(videos: Array(entry.snapshot.videos.prefix(6)))
+            ArchiveListView(videos: Array(entry.snapshot.videos.prefix(6)), groupAvailable: entry.groupAvailable)
                 .archiveWidgetBackground()
         }
         .configurationDisplayName("Recent videos")
@@ -67,7 +67,7 @@ struct ArchiveListWidget: Widget {
 struct AdaptiveDownloadWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "adaptive-download", provider: SnapshotProvider()) { entry in
-            AdaptiveDownloadView(snapshot: entry.snapshot)
+            AdaptiveDownloadView(snapshot: entry.snapshot, groupAvailable: entry.groupAvailable)
                 .archiveWidgetBackground()
         }
         .configurationDisplayName("Now and recent")
@@ -79,7 +79,7 @@ struct AdaptiveDownloadWidget: Widget {
 struct LockScreenWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "archive-lock", provider: SnapshotProvider()) { entry in
-            LockScreenView(snapshot: entry.snapshot)
+            LockScreenView(snapshot: entry.snapshot, groupAvailable: entry.groupAvailable)
         }
         .configurationDisplayName("Archive")
         .description("Download progress, the last sync, and how many videos are saved.")
@@ -89,10 +89,13 @@ struct LockScreenWidget: Widget {
 
 struct LatestVideoView: View {
     var video: SnapshotVideo?
+    var groupAvailable = true
 
     var body: some View {
         Group {
-            if let video {
+            if !groupAvailable {
+                GroupUnavailableNote()
+            } else if let video {
                 VStack(alignment: .leading, spacing: 8) {
                     thumbnail(video)
                     Text(video.title)
@@ -139,13 +142,16 @@ struct DownloadRingView: View {
 
 struct LatestThreeView: View {
     var videos: [SnapshotVideo]
+    var groupAvailable = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Latest")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(WidgetColor.gold)
-            if videos.isEmpty {
+            if !groupAvailable {
+                GroupUnavailableNote()
+            } else if videos.isEmpty {
                 Text("Nothing saved yet")
                     .foregroundStyle(WidgetColor.muted)
             } else {
@@ -169,8 +175,17 @@ struct LatestThreeView: View {
 
 struct StatsView: View {
     var snapshot: ArchiveSnapshot
+    var groupAvailable = true
 
     var body: some View {
+        if !groupAvailable {
+            GroupUnavailableNote()
+        } else {
+            stats
+        }
+    }
+
+    private var stats: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(snapshot.videoCount) saved")
                 .font(.headline)
@@ -209,13 +224,16 @@ struct StatsView: View {
 
 struct ArchiveListView: View {
     var videos: [SnapshotVideo]
+    var groupAvailable = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent")
                 .font(.headline)
                 .foregroundStyle(WidgetColor.gold)
-            if videos.isEmpty {
+            if !groupAvailable {
+                GroupUnavailableNote()
+            } else if videos.isEmpty {
                 Text("The archive is empty.")
                     .foregroundStyle(WidgetColor.muted)
             } else {
@@ -239,6 +257,7 @@ struct ArchiveListView: View {
 
 struct AdaptiveDownloadView: View {
     var snapshot: ArchiveSnapshot
+    var groupAvailable = true
 
     var body: some View {
         if snapshot.queueCount > 0, !snapshot.activeTitle.isEmpty {
@@ -270,7 +289,9 @@ struct AdaptiveDownloadView: View {
                         }
                     }
                 }
-                if snapshot.videos.isEmpty {
+                if !groupAvailable {
+                    GroupUnavailableNote()
+                } else if snapshot.videos.isEmpty {
                     Text("No saved videos yet")
                         .font(.caption)
                         .foregroundStyle(WidgetColor.muted)
@@ -284,10 +305,12 @@ struct AdaptiveDownloadView: View {
 struct LockScreenView: View {
     @Environment(\.widgetFamily) private var family
     var snapshot: ArchiveSnapshot
+    var groupAvailable = true
 
     var body: some View {
-        switch family {
-        case .accessoryCircular:
+        if !groupAvailable {
+            Text("Open the app once")
+        } else if family == .accessoryCircular {
             Gauge(value: min(max(snapshot.activePercent, 0), 1)) {
                 Image(systemName: "arrow.down")
             } currentValueLabel: {
@@ -295,7 +318,7 @@ struct LockScreenView: View {
             }
             .gaugeStyle(.accessoryCircular)
             .widgetURL(ArchiveLink.downloads)
-        case .accessoryRectangular:
+        } else if family == .accessoryRectangular {
             VStack(alignment: .leading) {
                 Text(snapshot.syncLine).lineLimit(1)
                 Text("\(snapshot.videoCount) saved · \(snapshot.queueCount) in queue").lineLimit(1)
@@ -303,7 +326,7 @@ struct LockScreenView: View {
             .font(.caption2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(ArchiveLink.videos)
-        default:
+        } else {
             Text("\(snapshot.videoCount) saved")
                 .widgetURL(ArchiveLink.videos)
         }

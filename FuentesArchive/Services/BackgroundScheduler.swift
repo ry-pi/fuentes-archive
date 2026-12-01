@@ -3,20 +3,89 @@ import Foundation
 import Photos
 import UIKit
 
+enum BackgroundTaskIDs {
+    static let refreshSuffix = "refresh"
+    static let processingSuffix = "processing"
+    static let continuedSuffix = "continued"
+
+    struct Resolved: Equatable {
+        var refresh: String?
+        var processing: String?
+        var continued: String?
+        var permitted: [String]
+
+        var missingSuffixes: [String] {
+            var missing: [String] = []
+            if refresh == nil { missing.append(refreshSuffix) }
+            if processing == nil { missing.append(processingSuffix) }
+            if continued == nil { missing.append(continuedSuffix) }
+            return missing
+        }
+
+        var report: String {
+            let parts = [
+                "refresh=\(refresh ?? "missing")",
+                "processing=\(processing ?? "missing")",
+                "continued=\(continued ?? "missing")"
+            ]
+            return parts.joined(separator: ", ")
+        }
+    }
+
+    static func current(bundle: Bundle = .main) -> Resolved {
+        let permitted = permittedIdentifiers(bundle: bundle)
+        return Resolved(
+            refresh: identifier(withSuffix: refreshSuffix, in: permitted),
+            processing: identifier(withSuffix: processingSuffix, in: permitted),
+            continued: identifier(withSuffix: continuedSuffix, in: permitted),
+            permitted: permitted
+        )
+    }
+
+    /// SideStore rewrites `com.local.fuentesarchive.refresh` to `com.local.fuentesarchive.<TEAM>.refresh`.
+    static func identifier(withSuffix suffix: String, in identifiers: [String]) -> String? {
+        let dotted = "." + suffix
+        return identifiers.first { $0 == suffix || $0.hasSuffix(dotted) }
+    }
+
+    static func permittedIdentifiers(bundle: Bundle = .main) -> [String] {
+        let fromObject = stringList(bundle.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers"))
+        if !fromObject.isEmpty { return fromObject }
+        guard let url = bundle.url(forResource: "Info", withExtension: "plist"),
+              let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return [] }
+        return stringList(plist["BGTaskSchedulerPermittedIdentifiers"])
+    }
+
+    private static func stringList(_ value: Any?) -> [String] {
+        if let values = value as? [String] { return values }
+        if let values = value as? [Any] { return values.compactMap { $0 as? String } }
+        if let text = value as? String, !text.isEmpty { return [text] }
+        return []
+    }
+}
+
 enum BackgroundScheduler {
-    static let refreshID = "com.local.fuentesarchive.refresh"
-    static let processingID = "com.local.fuentesarchive.processing"
+    static var refreshID: String { BackgroundTaskIDs.current().refresh ?? "com.local.fuentesarchive.refresh" }
+    static var processingID: String { BackgroundTaskIDs.current().processing ?? "com.local.fuentesarchive.processing" }
+    static private(set) var registered = BackgroundTaskIDs.Resolved(refresh: nil, processing: nil, continued: nil, permitted: [])
 
     static func register() {
-        DebugLog.event("background tasks registered")
+        let ids = BackgroundTaskIDs.current()
+        registered = ids
+        DebugLog.event("background tasks \(ids.report)")
         ContinuedDownloads.register()
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: nil) { task in
-            guard let task = task as? BGAppRefreshTask else { return }
-            handle(task, trigger: "background-refresh")
+        if let refresh = ids.refresh {
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: refresh, using: nil) { task in
+                guard let task = task as? BGAppRefreshTask else { return }
+                handle(task, trigger: "background-refresh")
+            }
         }
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: processingID, using: nil) { task in
-            guard let task = task as? BGProcessingTask else { return }
-            handle(task, trigger: "background-processing")
+        if let processing = ids.processing {
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: processing, using: nil) { task in
+                guard let task = task as? BGProcessingTask else { return }
+                handle(task, trigger: "background-processing")
+            }
         }
     }
 
@@ -48,7 +117,8 @@ enum BackgroundScheduler {
     }
 
     private static func scheduleRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: refreshID)
+        guard let refresh = BackgroundTaskIDs.current().refresh else { return }
+        let request = BGAppRefreshTaskRequest(identifier: refresh)
         request.earliestBeginDate = earliest()
         do {
             try BGTaskScheduler.shared.submit(request)
@@ -59,7 +129,8 @@ enum BackgroundScheduler {
     }
 
     private static func scheduleProcessing() {
-        let request = BGProcessingTaskRequest(identifier: processingID)
+        guard let processing = BackgroundTaskIDs.current().processing else { return }
+        let request = BGProcessingTaskRequest(identifier: processing)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
         request.earliestBeginDate = earliest()
@@ -73,7 +144,7 @@ enum BackgroundScheduler {
 }
 
 enum ContinuedDownloads {
-    static let identifier = "com.local.fuentesarchive.continued"
+    static var identifier: String { BackgroundTaskIDs.current().continued ?? "com.local.fuentesarchive.continued" }
 
     static func register() {
         #if compiler(>=6.2)
@@ -109,7 +180,8 @@ private enum ContinuedRuntime {
     static var submitted = false
 
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: ContinuedDownloads.identifier, using: nil) { incoming in
+        guard let identifier = BackgroundTaskIDs.current().continued else { return }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { incoming in
             guard let continued = incoming as? BGContinuedProcessingTask else {
                 incoming.setTaskCompleted(success: false)
                 return
@@ -144,8 +216,9 @@ private enum ContinuedRuntime {
     }
 
     private static func submit(title: String) {
+        guard let identifier = BackgroundTaskIDs.current().continued else { return }
         let request = BGContinuedProcessingTaskRequest(
-            identifier: ContinuedDownloads.identifier,
+            identifier: identifier,
             title: title,
             subtitle: "Fuentes Archive"
         )
