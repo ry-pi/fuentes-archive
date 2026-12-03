@@ -96,7 +96,10 @@ struct AppGroupReport: Equatable {
             let mark = attempt.id == chosen ? " chosen" : ""
             lines.append("\(attempt.id): \(container), \(defaults)\(mark)")
         }
-        if chosen == nil { lines.append("Chosen: none") }
+        if chosen == nil {
+            lines.append("Chosen: none")
+            lines.append("No App Group is granted. UserDefaults(suiteName:) is not shared unless a container round-trip works, so the widget cannot read the snapshot. SideStore reads ALTAppGroups and the entitlements, then registers group.com.local.fuentesarchive.<team>. Reinstall this build so that group can be created.")
+        }
         return lines.joined(separator: "\n")
     }
 }
@@ -158,18 +161,13 @@ enum AppGroup {
         var container: URL?
         var defaultsID: String?
         for identifier in candidates {
-            let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier)
-            let defaults = UserDefaults(suiteName: identifier) != nil
-            attempts.append(AppGroupAttempt(id: identifier, container: url != nil, defaults: defaults))
-            if container == nil, let url {
+            let probe = sharedProbe(identifier, fileManager: fileManager)
+            attempts.append(AppGroupAttempt(id: identifier, container: probe.container, defaults: probe.defaults))
+            if container == nil, probe.container, let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
                 chosen = identifier
                 container = url
-                if defaults { defaultsID = identifier }
+                if probe.defaults { defaultsID = identifier }
             }
-        }
-        if container == nil, let fallbackDefaults = attempts.first(where: { $0.defaults }) {
-            defaultsID = fallbackDefaults.id
-            chosen = fallbackDefaults.id
         }
         let report = AppGroupReport(
             profileGroups: unique(profileGroups),
@@ -245,6 +243,27 @@ enum AppGroup {
             }
         }
         return values
+    }
+
+    /// A suite counts only after a file written in its container can be read back. `UserDefaults(suiteName:)` alone is not shared.
+    static func sharedProbe(_ identifier: String, fileManager: FileManager = .default) -> (container: Bool, defaults: Bool) {
+        guard let root = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) else {
+            return (false, false)
+        }
+        let probe = root.appendingPathComponent(".fuentes-group-probe")
+        let token = UUID().uuidString
+        do {
+            try token.write(to: probe, atomically: true, encoding: .utf8)
+            let readBack = try String(contentsOf: probe, encoding: .utf8)
+            try? fileManager.removeItem(at: probe)
+            guard readBack == token else { return (false, false) }
+        } catch {
+            return (false, false)
+        }
+        guard let defaults = UserDefaults(suiteName: identifier) else { return (true, false) }
+        defaults.set(token, forKey: "fuentesarchive.probe")
+        let defaultsOK = defaults.string(forKey: "fuentesarchive.probe") == token
+        return (true, defaultsOK)
     }
 
     static func teamSuffix(in bundleID: String) -> String? {

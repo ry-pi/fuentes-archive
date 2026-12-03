@@ -8,6 +8,10 @@
 		<string>com.local.fuentesarchive.processing</string>
 		<string>com.local.fuentesarchive.continued</string>
 	</array>
+	<key>ALTAppGroups</key>
+	<array>
+		<string>group.com.local.fuentesarchive</string>
+	</array>
 	<key>ArchiveAppGroup</key>
 	<string>group.com.local.fuentesarchive</string>
 	<key>CFBundleDevelopmentRegion</key>

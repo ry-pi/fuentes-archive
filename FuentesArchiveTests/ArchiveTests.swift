@@ -439,6 +439,13 @@ final class ArchiveTests: XCTestCase {
         XCTAssertFalse(RumbleSamplePick.containsFtyp(Data("not a movie".utf8)))
     }
 
+    func testVisiblePlaybackKeepsVideoTracksEnabled() {
+        XCTAssertTrue(VideoPresentation.shouldEnable(mediaType: .video))
+        XCTAssertTrue(VideoPresentation.shouldEnable(mediaType: .muxed))
+        XCTAssertTrue(VideoPresentation.shouldEnable(mediaType: nil))
+        XCTAssertFalse(VideoPresentation.shouldEnable(mediaType: .audio))
+    }
+
     func testWatchedMarkStaysInsideTheLastTwoMinutes() {
         XCTAssertFalse(WatchMark.reached(seconds: 10, itemDuration: 3600, catalogDuration: nil, finished: false))
         XCTAssertTrue(WatchMark.reached(seconds: 3500, itemDuration: 3600, catalogDuration: nil, finished: false))

@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.7",
+          "buildVersion": "18",
+          "date": "2026-12-03T03:00:00Z",
+          "localizedDescription": "The in-app player shows video again when it is on screen, including after background audio and Picture in Picture. SideStore can register the app group from ALTAppGroups.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.7-18/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.6",
           "buildVersion": "17",
           "date": "2026-12-01T23:50:00Z",

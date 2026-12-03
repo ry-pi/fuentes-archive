@@ -4,6 +4,20 @@ import Combine
 import MediaPlayer
 import UIKit
 
+enum VideoPresentation {
+    /// Visual tracks must stay enabled whenever the player is on screen. Background audio can turn them off.
+    static func shouldEnable(mediaType: AVMediaType?) -> Bool {
+        mediaType != .audio
+    }
+
+    static func enableTracks(on player: AVPlayer?) {
+        guard let item = player?.currentItem else { return }
+        for track in item.tracks where shouldEnable(mediaType: track.assetTrack?.mediaType) {
+            track.isEnabled = true
+        }
+    }
+}
+
 enum PlaybackSession {
     static func activate(audioOnly: Bool) {
         let session = AVAudioSession.sharedInstance()
@@ -269,6 +283,7 @@ final class PlayingItem: ObservableObject {
     @Published var playing = false
     @Published var speed: Float = 1
     @Published var message = ""
+    @Published var displayToken = 0
     let pip = PiPController()
     var interfaceVisible = false
     private var token: Any?
@@ -280,6 +295,7 @@ final class PlayingItem: ObservableObject {
     private var resumeAfterInterruption = false
     private var started = false
     private var acceptingRemote = false
+    private var wasPlayingBeforeHold = false
     private let artworkURL: String?
 
     init(url: URL, title: String, audioOnly: Bool, resume: Double, artworkURL: String? = nil) {
@@ -331,6 +347,7 @@ final class PlayingItem: ObservableObject {
         player.play()
         player.rate = speed
         playing = true
+        restoreVisibleVideo()
         let remote = NowPlayingController.shared
         remote.onPlay = { [weak self] in
             guard let self else { return }
@@ -379,6 +396,7 @@ final class PlayingItem: ObservableObject {
         player.play()
         player.rate = speed
         playing = true
+        restoreVisibleVideo()
         NowPlayingController.shared.refresh()
     }
 
@@ -403,12 +421,14 @@ final class PlayingItem: ObservableObject {
             player.play()
             player.rate = speed
             playing = true
+            restoreVisibleVideo()
         }
         NowPlayingController.shared.refresh()
     }
 
     func setBackgroundHold(_ held: Bool) {
         if held {
+            wasPlayingBeforeHold = playing
             pauseFromRemote()
             acceptingRemote = false
             PlaybackSession.deactivate()
@@ -417,6 +437,18 @@ final class PlayingItem: ObservableObject {
         guard started else { return }
         acceptingRemote = true
         PlaybackSession.activate(audioOnly: audioOnly)
+        if wasPlayingBeforeHold {
+            player.play()
+            player.rate = speed
+            playing = true
+        }
+        restoreVisibleVideo()
+    }
+
+    func restoreVisibleVideo() {
+        guard !audioOnly else { return }
+        VideoPresentation.enableTracks(on: player)
+        displayToken += 1
     }
 
     func skip(_ delta: Double) {
@@ -473,6 +505,7 @@ final class PlayingItem: ObservableObject {
                     DebugLog.event("playback failed \(message ?? "unknown")")
                 } else if status == .readyToPlay {
                     DebugLog.event("playback ready")
+                    self?.restoreVisibleVideo()
                 }
             }
         }

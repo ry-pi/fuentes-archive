@@ -76,28 +76,62 @@ struct PlayerTab: View {
 struct PlayerLayerHost: UIViewRepresentable {
     var player: AVPlayer
     var pip: PiPController
+    var automatic: Bool
+    var displayToken: Int
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let view = PlayerLayerView()
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+        view.backgroundColor = .black
+        view.isOpaque = true
+        attach(view)
         return view
     }
 
-    var automatic: Bool
-
     func updateUIView(_ view: PlayerLayerView, context: Context) {
+        _ = displayToken
+        attach(view)
+    }
+
+    private func attach(_ view: PlayerLayerView) {
+        view.boundPlayer = player
         view.playerLayer.player = player
-        pip.attach(layer: view.playerLayer, automatic: automatic)
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.frame = view.bounds
+        VideoPresentation.enableTracks(on: player)
+        view.setNeedsLayout()
+        view.onAttachPiP = { [pip, automatic] layer in
+            pip.attach(layer: layer, automatic: automatic)
+        }
+        if view.window != nil {
+            pip.attach(layer: view.playerLayer, automatic: automatic)
+        }
     }
 }
 
 final class PlayerLayerView: UIView {
+    weak var boundPlayer: AVPlayer?
+    var onAttachPiP: ((AVPlayerLayer) -> Void)?
     override static var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer {
-        guard let layer = layer as? AVPlayerLayer else { return AVPlayerLayer() }
-        return layer
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        playerLayer.frame = bounds
+        if let boundPlayer, playerLayer.player !== boundPlayer {
+            playerLayer.player = boundPlayer
+        }
     }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        if let boundPlayer { playerLayer.player = boundPlayer }
+        playerLayer.frame = bounds
+        VideoPresentation.enableTracks(on: boundPlayer)
+        onAttachPiP?(playerLayer)
+    }
+
+    override var intrinsicContentSize: CGSize { CGSize(width: 320, height: 180) }
 }
 
 struct PiPButton: View {
@@ -193,14 +227,20 @@ struct ArchivePlayer: View {
                     engine.stop()
                 }
             }
+            engine.pip.onRestore = { [weak engine] in
+                engine?.restoreVisibleVideo()
+            }
             engine.start()
+            engine.restoreVisibleVideo()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard !model.settings.backgroundAudio, !engine.pip.active else { return }
-            if phase == .background {
+            if phase == .active {
+                if !model.settings.backgroundAudio {
+                    engine.setBackgroundHold(false)
+                }
+                engine.restoreVisibleVideo()
+            } else if phase == .background, !model.settings.backgroundAudio, !engine.pip.active {
                 engine.setBackgroundHold(true)
-            } else if phase == .active {
-                engine.setBackgroundHold(false)
             }
         }
         .onChange(of: model.settings.backgroundAudio) { _, enabled in
@@ -229,8 +269,11 @@ struct ArchivePlayer: View {
                 PlayerLayerHost(
                     player: engine.player,
                     pip: engine.pip,
-                    automatic: model.settings.backgroundAudio && model.settings.autoPictureInPicture
+                    automatic: model.settings.backgroundAudio && model.settings.autoPictureInPicture,
+                    displayToken: engine.displayToken
                 )
+                    .frame(minHeight: 220)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.black)
                 HStack {
                     PiPButton(pip: engine.pip)
