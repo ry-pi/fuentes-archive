@@ -8,20 +8,20 @@
 python3 scripts/gen_xcodeproj.py
 ```
 
-`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.7 (18)**.
+`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.8 (19)**. Background-task identifiers and `UIBackgroundModes` live only in `FuentesArchive/Info.plist`. The Xcode project does not also set `INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers` or `INFOPLIST_KEY_UIBackgroundModes`, so the built plist and the source file stay the same list CI checks.
 
 `sidestore/apps.json` needs a new `versions[0]` entry for that pair. Newest version first. `appPermissions` stays a JSON object:
 
 ```json
 "appPermissions": {
-  "entitlements": [],
+  "entitlements": ["com.apple.security.application-groups"],
   "privacy": {
     "NSPhotoLibraryAddUsageDescription": "..."
   }
 }
 ```
 
-SideStore 0.7 rejects the older array form of `appPermissions`. The `entitlements` array in this file is currently empty. The signed binary still contains `com.apple.security.application-groups` via the `.entitlements` files. See the compliance notes in the review: an empty array does not by itself ask SideStore to enable that capability.
+SideStore 0.7 rejects the older array form of `appPermissions`. `entitlements` lists `com.apple.security.application-groups` so a SideStore source can request that capability. The signed binary also declares the same key in the app and widget `.entitlements` files.
 
 `size` in git is a placeholder (`2500000`). The publish script replaces it with the real IPA byte count on the SideStore source branch.
 

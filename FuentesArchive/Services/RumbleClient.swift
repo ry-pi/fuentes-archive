@@ -145,7 +145,7 @@ struct RumbleClient {
             (data, response) = try await session.data(for: request)
         } catch {
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-            DebugLog.detail("HTTP \(method) \(url.absoluteString) error \(error.localizedDescription) \(elapsed)ms")
+            DebugLog.detail("HTTP \(method) \(LogRedaction.url(url.absoluteString)) error \(error.localizedDescription) \(elapsed)ms")
             throw error
         }
         let http = response as? HTTPURLResponse
@@ -155,7 +155,7 @@ struct RumbleClient {
         let length = headerLength > 0 ? headerLength : max(http?.expectedContentLength ?? -1, 0)
         let finalURL = http?.url?.absoluteString ?? response.url?.absoluteString ?? url.absoluteString
         let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-        DebugLog.detail("HTTP \(method) \(url.absoluteString) -> \(status) \(mime) length=\(length) final=\(finalURL) \(elapsed)ms")
+        DebugLog.detail("HTTP \(method) \(LogRedaction.url(url.absoluteString)) -> \(status) \(mime) length=\(length) final=\(LogRedaction.url(finalURL)) \(elapsed)ms")
         return HTTPResult(data: data, status: status, mime: mime, length: length, finalURL: finalURL)
     }
 }

@@ -413,10 +413,27 @@ final class LibraryStore {
         if state.log.count > 200 {
             state.log.removeFirst(state.log.count - 200)
         }
-        let data = try? JSONEncoder.archive.encode(state)
+        let data: Data?
+        do {
+            data = try JSONEncoder.archive.encode(state)
+        } catch {
+            data = nil
+            DebugLog.event("library encode failed \(error.localizedDescription)")
+        }
         lock.unlock()
         if let data {
-            try? data.write(to: libraryURL, options: .atomic)
+            let temporary = libraryURL.appendingPathExtension("tmp")
+            do {
+                try data.write(to: temporary, options: .atomic)
+                if FileManager.default.fileExists(atPath: libraryURL.path) {
+                    _ = try FileManager.default.replaceItemAt(libraryURL, withItemAt: temporary)
+                } else {
+                    try FileManager.default.moveItem(at: temporary, to: libraryURL)
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: temporary)
+                DebugLog.event("library save failed \(error.localizedDescription)")
+            }
         }
         let callback = onChange
         if Thread.isMainThread {

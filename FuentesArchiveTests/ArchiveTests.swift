@@ -439,6 +439,29 @@ final class ArchiveTests: XCTestCase {
         XCTAssertFalse(RumbleSamplePick.containsFtyp(Data("not a movie".utf8)))
     }
 
+    func testResumedTransferDoesNotDoubleCountOrPassOneHundredPercent() {
+        let resumed = TransferProgress.reconcile(taskWritten: 400, taskExpected: 600, status: 206, contentLength: 600, contentRange: "bytes 1000-1599/2000")
+        XCTAssertEqual(resumed.expected, 2000)
+        XCTAssertEqual(resumed.written, 1400)
+        let alreadyIncluded = TransferProgress.reconcile(taskWritten: 1500, taskExpected: 2000, status: 206, contentLength: 500, contentRange: "bytes 1000-1499/2000")
+        XCTAssertEqual(alreadyIncluded.written, 1500)
+        let full = TransferProgress.reconcile(taskWritten: 2500, taskExpected: 2000, status: 200, contentLength: 2000, contentRange: nil)
+        XCTAssertEqual(full.written, 2000)
+        XCTAssertEqual(full.expected, 2000)
+    }
+
+    func testYouTubeSizeEstimateUsesBitrateAndAdaptivePair() {
+        XCTAssertEqual(YouTubeByteEstimate.fromBitrate(bitsPerSecond: 800_000, duration: 10), 1_000_000)
+        XCTAssertEqual(YouTubeByteEstimate.pair(videoBitsPerSecond: 800_000, audioBitsPerSecond: 128_000, duration: 10), 1_160_000)
+        XCTAssertNil(YouTubeByteEstimate.fromBitrate(bitsPerSecond: 0, duration: 10))
+        XCTAssertEqual(YouTubeArchive.lengthSeconds(in: "{\"lengthSeconds\":\"19\"}"), 19)
+    }
+
+    func testLogRedactionDropsSignedQuery() {
+        XCTAssertEqual(LogRedaction.url("https://cdn.example/file.mp4?sig=secret"), "https://cdn.example/file.mp4")
+        XCTAssertFalse(LogRedaction.text("GET https://cdn.example/a?token=1 done").contains("token"))
+    }
+
     func testVisiblePlaybackKeepsVideoTracksEnabled() {
         XCTAssertTrue(VideoPresentation.shouldEnable(mediaType: .video))
         XCTAssertTrue(VideoPresentation.shouldEnable(mediaType: .muxed))

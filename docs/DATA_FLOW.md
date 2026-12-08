@@ -13,21 +13,20 @@
 
 1. `start` either reuses `VideoRecord.request` (manual quality) or calls `RumbleClient.resolve` with `Settings.quality.capHeight`.
 2. `DownloadManager.begin`:
-   - Direct MP4/WebM/M4A: one `transfer.downloadTask`.
-   - HLS or tar: download the playlist, pick a variant under the cap, fetch segments on `transfer` (max 8).
-3. Progress events hit `AppModel.handle` on the main queue. Writes are throttled to about twice a second until the fraction is at least 0.999.
+   - Direct MP4/WebM/M4A and HLS/tar segments use the background session `com.local.fuentesarchive.downloads` (max 8 segments). `TaskNote` is stored on `taskDescription` so a relaunch can match the task. `handleEventsForBackgroundURLSession` stores the completion handler and runs it from `urlSessionDidFinishEvents`. If the in-memory job is gone, the delegate rebuilds it from `manifest.json`.
+3. Progress events hit `AppModel.handle` on the main queue. `TransferProgress.reconcile` reads `Content-Range` / `Content-Length`, adds a range start only when the task has not already included it, and clamps written bytes to the total. Library writes are throttled to about twice a second until the fraction is at least 0.999. Unknown totals still update the byte count.
 4. The row text uses `SnapshotBytes.progress` (`35/102 MB`), not `ByteCountFormatter`, so it does not show “Zero KB”.
 5. On finish, `MediaCheck` rejects a file with no duration or, for audio, no audio track. A good file is moved to `Documents/Videos` and the row becomes `.downloaded`.
 6. Optional Photos copy runs only for `.mp4`.
 
 Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments cancels tasks and leaves `seg-#####.part`. `resume` prefers resume data, otherwise continues missing segment indexes from `manifest.json`.
 
-`concatenate` deletes each source piece after it is appended. A failure halfway through that copy cannot rebuild the missing pieces from disk.
+`concatenate` writes a temporary file and deletes the segment pieces only after that file replaces the destination.
 
 ## YouTube download
 
 1. The add-link sheet calls `fetchYouTubeLink` or `fetchRumbleLink`. Errors are `LinkFetchError` (a `LocalizedError`). YouTube failures are appended to `YouTubeLog` with the URL, video id, stage, message, and kit version.
-2. `YouTubeArchive.catalog` uses `YouTubeKit.YouTube(videoID:methods:)` with `[.local, .remote]` when JavaScriptCore exists, otherwise `[.remote]`.
+2. `YouTubeArchive.catalog` uses `YouTubeKit.YouTube(videoID:methods:)` with `[.local, .remote]` when JavaScriptCore exists, otherwise `[.remote]`. Each progressive choice gets a size from a HEAD or `Range: bytes=0-0` response, otherwise bitrate times `lengthSeconds` (marked approximate). If that is missing, an adaptive video stream at the same height plus the best audio stream are summed.
 3. The sheet lists `DownloadChoice` rows. The preselected id is `QualityDefault.closestID` against the Settings cap. Download calls `downloadFetched`, which inserts `yt-<11 char id>` and then `download(_:choice:)` so `request.url` is the chosen progressive MP4. `start` does not re-resolve that URL through Rumble.
 4. If no progressive MP4 with audio exists, the sheet says so and does not mux DASH.
 

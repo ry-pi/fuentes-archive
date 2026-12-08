@@ -1,6 +1,6 @@
 # Debugging
 
-Settings → Debug is `DebugSettings` in `FuentesArchive/Views/SettingsPages.swift`. The runner is `DebugRun` in `FuentesArchive/Services/DebugSuite.swift`.
+Settings → Debug is `DebugSettings` in `FuentesArchive/Views/SettingsPages.swift`. The first row is `Version` plus `AppVersion.current` (`short (build)` from the app Info.plist). The runner is `DebugRun` in `FuentesArchive/Services/DebugSuite.swift`.
 
 ## Checklist
 

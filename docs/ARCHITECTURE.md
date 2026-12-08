@@ -2,7 +2,7 @@
 
 Fuentes Archive is one iOS app plus a widget extension. There is no server. The phone scrapes the Nicholas J. Fuentes Rumble Videos tab, stores metadata in a JSON file, and downloads media into the app Documents directory.
 
-Current release in the tree: marketing version **1.10.7**, build **18** (`scripts/gen_xcodeproj.py`). Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking is `minimal`.
+Current release in the tree: marketing version **1.10.8**, build **19** (`scripts/gen_xcodeproj.py`). Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking stays `minimal` so the unsigned IPA job is not blocked by actor isolation on `DownloadManager` and `LibraryStore`.
 
 ## Targets
 

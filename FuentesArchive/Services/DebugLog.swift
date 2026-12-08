@@ -12,7 +12,7 @@ enum DebugLog {
     }
 
     static func event(_ message: String) {
-        append(message)
+        append(LogRedaction.text(message))
     }
 
     static func detail(_ message: String) {

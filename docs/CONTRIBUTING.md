@@ -12,7 +12,7 @@ This file is how the tree is expected to change. It is not a governance policy.
 - Call `YouTube.ExtractionMethod.local` or `YouTubeKit.SignatureSolverError` outside `#if canImport(JavaScriptCore)`.
 - Pass `pushType:` as a typed `nil` that the compiler treats as `PushType?` in a context where `PushType` is not in scope. The Live Activity request uses `pushType: nil` on `Activity.request`.
 - Assume `UserDefaults(suiteName:)` means the widget can see the value. Require `AppGroup.sharedProbe`.
-- Put download tasks only on the foreground session and describe them as background-safe. Today the bytes go through `DownloadManager.transfer`.
+- Start download tasks on a foreground `URLSession` and describe them as background-safe. Byte tasks belong on the background session `DownloadManager.session`.
 
 ## Do
 
@@ -30,4 +30,4 @@ SwiftUI stays in `Views/`. Disk and transfer types stay in `Model/` and `Service
 
 ## Checks that do not run here
 
-A Linux checkout can run the Python fixtures. It cannot run `xcodebuild`. CI on `macos-15` with Xcode 26 is the compile and XCTest gate.
+A Linux checkout can run the Python fixtures. It cannot run `xcodebuild`. CI on `macos-15` with Xcode 26 is the compile and XCTest gate. `SWIFT_STRICT_CONCURRENCY` stays `minimal` until `DownloadManager` and `LibraryStore` are isolated. Complete checking fails the unsigned IPA build.

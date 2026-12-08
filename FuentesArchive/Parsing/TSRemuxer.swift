@@ -169,7 +169,12 @@ private final class Demuxer {
         }
         let movieTimescale: Int64 = 1000
         let videoDuration = duration(video)
-        let audioDuration90 = audio.count > 1 ? (audio.last!.dts - audio.first!.dts) : 0
+        let audioDuration90: Int64
+        if audio.count > 1, let first = audio.first, let last = audio.last {
+            audioDuration90 = last.dts - first.dts
+        } else {
+            audioDuration90 = 0
+        }
         let movie = max(videoDuration, audioDuration90) * movieTimescale / 90000
         var tracks = trak(
             id: 1, samples: video, entry: videoEntry(), handler: "vide", name: "Video",

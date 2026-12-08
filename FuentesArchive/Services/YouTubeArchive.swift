@@ -157,7 +157,8 @@ enum YouTubeArchive {
             throw Failure(stage: .parse, videoID: "", message: "That is not a YouTube watch, youtu.be, or Shorts link.")
         }
         let loaded = try await load(videoID: videoID)
-        let choices = progressiveChoices(loaded.streams)
+        let duration = await watchDuration(videoID: videoID)
+        let choices = await annotateSizes(progressiveChoices(loaded.streams), streams: loaded.streams, duration: duration)
         return Catalog(videoID: videoID, title: loaded.title, thumbnail: loaded.thumbnail, watch: loaded.watch, choices: choices)
     }
 
@@ -252,6 +253,82 @@ enum YouTubeArchive {
             choices.append(choice)
         }
         return choices.sorted { $0.height > $1.height }
+    }
+
+    static func lengthSeconds(in page: String) -> Double? {
+        let markers = ["\"lengthSeconds\":\"", "lengthSeconds\":\""]
+        for marker in markers {
+            guard let range = page.range(of: marker) else { continue }
+            let digits = page[range.upperBound...].prefix { $0.isNumber }
+            if let value = Double(digits), value > 0 { return value }
+        }
+        return nil
+    }
+
+    private static func watchDuration(videoID: String) async -> Double? {
+        guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let page = String(data: data, encoding: .utf8) else { return nil }
+        return lengthSeconds(in: page)
+    }
+
+    private static func annotateSizes(_ choices: [DownloadChoice], streams: [YouTubeKit.Stream], duration: Double?) async -> [DownloadChoice] {
+        var copy = choices
+        for index in copy.indices {
+            guard let remote = URL(string: copy[index].url) else { continue }
+            if let length = await contentLength(remote), length > 0 {
+                copy[index].bytes = length
+                copy[index].estimated = false
+                continue
+            }
+            let bitrate = streams.first { $0.url.absoluteString == copy[index].url }?.bitrate ?? copy[index].bitrate
+            if let estimate = YouTubeByteEstimate.fromBitrate(bitsPerSecond: bitrate, duration: duration ?? 0) {
+                copy[index].bytes = estimate
+                copy[index].estimated = true
+                continue
+            }
+            if let pair = await adaptivePairBytes(height: copy[index].height, streams: streams, duration: duration) {
+                copy[index].bytes = pair
+                copy[index].estimated = true
+            }
+        }
+        return copy
+    }
+
+    private static func adaptivePairBytes(height: Int, streams: [YouTubeKit.Stream], duration: Double?) async -> Int64? {
+        let videos = streams.filter { $0.isAdaptive && $0.includesVideoTrack && !$0.includesAudioTrack && ($0.videoResolution ?? 0) == height }
+        let audios = streams.filter { $0.isAdaptive && $0.includesAudioTrack && !$0.includesVideoTrack }
+        guard let video = videos.max(by: { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }),
+              let audio = audios.max(by: { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }) else { return nil }
+        let videoBytes = await contentLength(video.url) ?? 0
+        let audioBytes = await contentLength(audio.url) ?? 0
+        if videoBytes > 0 || audioBytes > 0 { return videoBytes + audioBytes }
+        return YouTubeByteEstimate.pair(videoBitsPerSecond: video.bitrate ?? 0, audioBitsPerSecond: audio.bitrate ?? 0, duration: duration ?? 0)
+    }
+
+    private static func contentLength(_ url: URL) async -> Int64? {
+        var head = URLRequest(url: url, timeoutInterval: 12)
+        head.httpMethod = "HEAD"
+        if let length = await objectLength(head), length > 0 { return length }
+        var range = URLRequest(url: url, timeoutInterval: 12)
+        range.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        return await objectLength(range)
+    }
+
+    private static func objectLength(_ request: URLRequest) async -> Int64? {
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return nil }
+        let headerLength = Int64(http.value(forHTTPHeaderField: "Content-Length") ?? "") ?? 0
+        let reading = TransferProgress.reconcile(
+            taskWritten: 0,
+            taskExpected: max(http.expectedContentLength, 0),
+            status: http.statusCode,
+            contentLength: headerLength,
+            contentRange: http.value(forHTTPHeaderField: "Content-Range")
+        )
+        return reading.expected > 0 ? reading.expected : nil
     }
 }
 

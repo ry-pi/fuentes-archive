@@ -20,7 +20,7 @@ final class WidgetBridge {
         case .progress:
             let starting = !wasDownloading
             wasDownloading = true
-            refreshSnapshot(force: starting)
+            if starting { refreshSnapshot(force: true) }
             syncActivity(force: starting)
         }
     }

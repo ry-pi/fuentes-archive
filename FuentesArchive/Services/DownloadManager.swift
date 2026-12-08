@@ -156,7 +156,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     func begin(videoID: String, title: String, variant: Variant, capHeight: Int?, allowCellular: Bool, audioOnly: Bool = false, container: String = "mp4") {
         reconnect()
-        guard !pausedIDs.contains(videoID) else { return }
+        guard !isPaused(videoID) else { return }
         lock.lock()
         let generation = (jobs[videoID]?.generation ?? minimumGeneration[videoID] ?? 0) + 1
         minimumGeneration[videoID] = generation
@@ -164,7 +164,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         lock.unlock()
         let quality = Self.qualityTitle(height: variant.height, audioOnly: audioOnly)
         let segmented = variant.kind == "tar" || variant.kind == "hls" || variant.url.contains(".m3u8") || variant.url.contains(".tar")
-        DebugLog.event("download start \(videoID) \(quality) direct=\(!segmented) bytes=\(variant.size) \(variant.url)")
+        DebugLog.event("download start \(videoID) \(quality) direct=\(!segmented) bytes=\(variant.size) \(LogRedaction.url(variant.url))")
         if !segmented {
             guard let url = URL(string: variant.url) else {
                 emit(videoID, .failed("The stream URL was invalid.", nil))
@@ -220,7 +220,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 let outputExt = audioOnly ? "m4a" : (container == "ts" ? "ts" : "mp4")
                 let manifest = Manifest(urls: urls.map(\.absoluteString), ext: outputExt, quality: quality, audioOnly: audioOnly)
                 try JSONEncoder().encode(manifest).write(to: folder.appendingPathComponent("manifest.json"), options: .atomic)
-                guard self.isCurrent(videoID, generation), !self.pausedIDs.contains(videoID) else { return }
+                guard self.isCurrent(videoID, generation), !self.isPaused(videoID) else { return }
                 self.rememberExpected(videoID, bytes)
                 self.publishQuality(videoID, quality)
                 self.enqueueSegments(videoID: videoID, urls: urls, ext: outputExt, quality: quality, allowCellular: allowCellular, generation: generation, alreadyRunning: [], audioOnly: audioOnly)
@@ -231,7 +231,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     func allowStart(_ videoID: String) {
-        pausedIDs.remove(videoID)
+        setPaused(videoID, false)
     }
 
     @discardableResult
@@ -243,21 +243,31 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             let ext = manifest?.ext ?? "mp4"
             let quality = manifest?.quality ?? "video"
             let audioOnly = manifest?.audioOnly ?? false
-            pausedIDs.remove(videoID)
+            setPaused(videoID, false)
             lock.lock()
-            jobs[videoID] = Job(segments: [], ext: ext, quality: quality, nextIndex: 0, inFlight: 1, retries: [:], retryIndexes: [], singleFile: true, failed: false, allowCellular: allowCellular, generation: 1, busy: [], audioOnly: audioOnly)
+            let generation = (jobs[videoID]?.generation ?? minimumGeneration[videoID] ?? 0) + 1
+            minimumGeneration[videoID] = generation
+            jobs[videoID] = Job(segments: [], ext: ext, quality: quality, nextIndex: 0, inFlight: 1, retries: [:], retryIndexes: [], singleFile: true, failed: false, allowCellular: allowCellular, generation: generation, busy: [], audioOnly: audioOnly)
             lock.unlock()
-            let task = transfer.downloadTask(withResumeData: data)
-            remember(task, TaskNote(videoID: videoID, index: nil, generation: 1))
+            let task = session.downloadTask(withResumeData: data)
+            remember(task, TaskNote(videoID: videoID, index: nil, generation: generation))
             task.resume()
             return true
         }
         if let manifest {
             let urls = manifest.urls.compactMap(URL.init(string:))
             guard !urls.isEmpty else { return false }
-            let generation = adopted.map(\.generation).max() ?? 1
+            let generation: Int
+            if let adoptedMax = adopted.map(\.generation).max() {
+                generation = adoptedMax
+            } else {
+                lock.lock()
+                generation = (jobs[videoID]?.generation ?? minimumGeneration[videoID] ?? 0) + 1
+                minimumGeneration[videoID] = generation
+                lock.unlock()
+            }
             let busy = Set(adopted.compactMap(\.index))
-            pausedIDs.remove(videoID)
+            setPaused(videoID, false)
             enqueueSegments(videoID: videoID, urls: urls, ext: manifest.ext, quality: manifest.quality, allowCellular: allowCellular, generation: generation, alreadyRunning: busy, audioOnly: manifest.audioOnly)
             return true
         }
@@ -266,7 +276,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     func pause(videoID: String, user: Bool) {
         reconnect()
-        pausedIDs.insert(videoID)
+        setPaused(videoID, true)
         lock.lock()
         jobs[videoID]?.failed = true
         let generation = jobs[videoID]?.generation ?? -1
@@ -322,7 +332,8 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let note = note(for: downloadTask), note.generation == generation(of: note.videoID) else { return }
+        guard let note = note(for: downloadTask), accepts(note) else { return }
+        restoreJobIfNeeded(note)
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
         let folder = LibraryStore.shared.partialURL(note.videoID)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -353,9 +364,17 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let note = note(for: downloadTask) else { return }
         if note.index == nil {
-            guard totalBytesExpectedToWrite > 0 else { return }
-            rememberExpected(note.videoID, totalBytesExpectedToWrite)
-            emit(note.videoID, .progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite), totalBytesWritten, totalBytesExpectedToWrite, 0, 0))
+            let http = downloadTask.response as? HTTPURLResponse
+            let reading = TransferProgress.reconcile(
+                taskWritten: totalBytesWritten,
+                taskExpected: totalBytesExpectedToWrite,
+                status: http?.statusCode ?? 0,
+                contentLength: Int64(http?.value(forHTTPHeaderField: "Content-Length") ?? "") ?? 0,
+                contentRange: http?.value(forHTTPHeaderField: "Content-Range")
+            )
+            if reading.expected > 0 { rememberExpected(note.videoID, reading.expected) }
+            let fraction = reading.expected > 0 ? min(1, Double(reading.written) / Double(reading.expected)) : 0
+            emit(note.videoID, .progress(fraction, reading.written, reading.expected, 0, 0))
             return
         }
         let key = ObjectIdentifier(downloadTask)
@@ -400,7 +419,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func enqueueSegments(videoID: String, urls: [URL], ext: String, quality: String, allowCellular: Bool, generation: Int, alreadyRunning: Set<Int>, audioOnly: Bool) {
-        guard isCurrent(videoID, generation), !pausedIDs.contains(videoID) else { return }
+        guard isCurrent(videoID, generation), !isPaused(videoID) else { return }
         var next = 0
         let folder = LibraryStore.shared.partialURL(videoID)
         while next < urls.count && (alreadyRunning.contains(next) || FileManager.default.fileExists(atPath: folder.appendingPathComponent(String(format: "seg-%05d.part", next)).path)) {
@@ -418,6 +437,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func fill(videoID: String) {
+        reconnect()
         lock.lock()
         guard var job = jobs[videoID], !job.failed, !job.singleFile else { lock.unlock(); return }
         var started: [(Int, URL)] = []
@@ -445,7 +465,7 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             var request = URLRequest(url: url)
             request.setValue("https://rumble.com/", forHTTPHeaderField: "Referer")
             request.allowsCellularAccess = allowCellular
-            let task = transfer.downloadTask(with: request)
+            let task = session.downloadTask(with: request)
             remember(task, TaskNote(videoID: videoID, index: index, generation: generation))
             task.resume()
         }
@@ -476,20 +496,21 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             emit(note.videoID, .failed(status.map { "Download failed with HTTP \($0)." } ?? "The download was interrupted.", status))
             return
         }
+        guard let index = note.index else { return }
         lock.lock()
         guard var job = jobs[note.videoID], !job.failed else { lock.unlock(); return }
         job.inFlight = max(0, job.inFlight - 1)
-        let attempts = (job.retries[note.index!] ?? 0) + 1
-        job.retries[note.index!] = attempts
+        let attempts = (job.retries[index] ?? 0) + 1
+        job.retries[index] = attempts
         let giveUp = attempts >= Self.segmentAttempts || status == 404 || status == 410
         if giveUp {
             job.failed = true
             jobs[note.videoID] = job
             lock.unlock()
-            DebugLog.event("segment failed \(note.videoID) #\(note.index ?? -1) HTTP \(status.map(String.init) ?? "-")")
+            DebugLog.event("segment failed \(note.videoID) #\(index) HTTP \(status.map(String.init) ?? "-")")
             emit(note.videoID, .failed(status.map { "A piece failed with HTTP \($0)." } ?? "A piece of the video failed.", status))
         } else {
-            job.retryIndexes.append(note.index!)
+            job.retryIndexes.append(index)
             jobs[note.videoID] = job
             lock.unlock()
             fill(videoID: note.videoID)
@@ -555,8 +576,12 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
-        _ = FileManager.default.createFile(atPath: destination.path, contents: nil)
-        let output = try FileHandle(forWritingTo: destination)
+        let temporary = destination.appendingPathExtension("part")
+        if FileManager.default.fileExists(atPath: temporary.path) {
+            try FileManager.default.removeItem(at: temporary)
+        }
+        _ = FileManager.default.createFile(atPath: temporary.path, contents: nil)
+        let output = try FileHandle(forWritingTo: temporary)
         defer { try? output.close() }
         for piece in pieces {
             let input = try FileHandle(forReadingFrom: piece)
@@ -564,6 +589,13 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 try output.write(contentsOf: chunk)
             }
             try input.close()
+        }
+        try output.close()
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.moveItem(at: temporary, to: destination)
+        for piece in pieces {
             try? FileManager.default.removeItem(at: piece)
         }
     }
@@ -572,7 +604,8 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         var request = URLRequest(url: url)
         request.setValue("https://rumble.com/", forHTTPHeaderField: "Referer")
         request.allowsCellularAccess = allowCellular
-        let task = transfer.downloadTask(with: request)
+        reconnect()
+        let task = session.downloadTask(with: request)
         remember(task, TaskNote(videoID: videoID, index: nil, generation: generation))
         task.resume()
     }
@@ -607,18 +640,76 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func publish(videoID: String, url: URL, quality: String, requireAudio: Bool) {
-        let report = MediaCheck.inspect(url: url, requireAudio: requireAudio)
-        if let problem = report.problem {
-            try? FileManager.default.removeItem(at: url)
-            DebugLog.event("rejected \(url.lastPathComponent) \(problem)")
-            emit(videoID, .failed(problem, nil))
-            return
+        Task {
+            let report = await MediaCheck.load(url: url, requireAudio: requireAudio)
+            if let problem = report.problem {
+                try? FileManager.default.removeItem(at: url)
+                DebugLog.event("rejected \(url.lastPathComponent) \(problem)")
+                self.emit(videoID, .failed(problem, nil))
+                return
+            }
+            self.emit(videoID, .finished(url, quality))
         }
-        emit(videoID, .finished(url, quality))
     }
 
     private static func seconds(since date: Date) -> String {
         String(format: "%.1f", Date().timeIntervalSince(date))
+    }
+
+    private func isPaused(_ videoID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return pausedIDs.contains(videoID)
+    }
+
+    private func setPaused(_ videoID: String, _ paused: Bool) {
+        lock.lock()
+        if paused {
+            pausedIDs.insert(videoID)
+        } else {
+            pausedIDs.remove(videoID)
+        }
+        lock.unlock()
+    }
+
+    private func accepts(_ note: TaskNote) -> Bool {
+        lock.lock()
+        let jobGeneration = jobs[note.videoID]?.generation
+        let minimum = minimumGeneration[note.videoID] ?? 0
+        lock.unlock()
+        if let jobGeneration { return note.generation == jobGeneration }
+        return note.generation >= minimum
+    }
+
+    private func restoreJobIfNeeded(_ note: TaskNote) {
+        lock.lock()
+        let exists = jobs[note.videoID] != nil
+        lock.unlock()
+        if exists { return }
+        let folder = LibraryStore.shared.partialURL(note.videoID)
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return }
+        let urls = manifest.urls.compactMap(URL.init(string:))
+        lock.lock()
+        if jobs[note.videoID] == nil {
+            jobs[note.videoID] = Job(
+                segments: note.index == nil ? [] : urls,
+                ext: manifest.ext,
+                quality: manifest.quality,
+                nextIndex: urls.count,
+                inFlight: 0,
+                retries: [:],
+                retryIndexes: [],
+                singleFile: note.index == nil,
+                failed: false,
+                allowCellular: true,
+                generation: note.generation,
+                busy: [],
+                audioOnly: manifest.audioOnly
+            )
+            minimumGeneration[note.videoID] = max(minimumGeneration[note.videoID] ?? 0, note.generation)
+        }
+        lock.unlock()
     }
 
     private func isCurrent(_ videoID: String, _ generation: Int) -> Bool {
@@ -721,15 +812,16 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         lock.unlock()
         let written = disk + live
         let done = (0..<total).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent(String(format: "seg-%05d.part", $0)).path) }.count
+        let shownWritten = expected > 0 ? min(written, expected) : written
         let fraction: Double
         if expected > 0 {
-            fraction = min(1, Double(written) / Double(expected))
+            fraction = min(1, Double(shownWritten) / Double(expected))
         } else if total > 0 {
             fraction = Double(done) / Double(total)
         } else {
             fraction = 0
         }
-        emit(videoID, .progress(fraction, written, expected, done, total))
+        emit(videoID, .progress(fraction, shownWritten, expected, done, total))
     }
 
     private func emit(_ id: String, _ event: DownloadEvent) {

@@ -93,17 +93,18 @@ struct PlayerLayerHost: UIViewRepresentable {
     }
 
     private func attach(_ view: PlayerLayerView) {
+        guard let layer = view.playerLayer else { return }
         view.boundPlayer = player
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
-        view.playerLayer.frame = view.bounds
+        layer.player = player
+        layer.videoGravity = .resizeAspect
+        layer.frame = view.bounds
         VideoPresentation.enableTracks(on: player)
         view.setNeedsLayout()
-        view.onAttachPiP = { [pip, automatic] layer in
-            pip.attach(layer: layer, automatic: automatic)
+        view.onAttachPiP = { [pip, automatic] ready in
+            pip.attach(layer: ready, automatic: automatic)
         }
         if view.window != nil {
-            pip.attach(layer: view.playerLayer, automatic: automatic)
+            pip.attach(layer: layer, automatic: automatic)
         }
     }
 }
@@ -112,10 +113,11 @@ final class PlayerLayerView: UIView {
     weak var boundPlayer: AVPlayer?
     var onAttachPiP: ((AVPlayerLayer) -> Void)?
     override static var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard let playerLayer else { return }
         playerLayer.frame = bounds
         if let boundPlayer, playerLayer.player !== boundPlayer {
             playerLayer.player = boundPlayer
@@ -124,7 +126,7 @@ final class PlayerLayerView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else { return }
+        guard window != nil, let playerLayer else { return }
         if let boundPlayer { playerLayer.player = boundPlayer }
         playerLayer.frame = bounds
         VideoPresentation.enableTracks(on: boundPlayer)
@@ -204,11 +206,13 @@ struct ArchivePlayer: View {
         _engine = StateObject(wrappedValue: PlayingItem(url: url, title: video.title, audioOnly: video.isAudio, resume: video.playbackSeconds, artworkURL: video.thumbnailURL))
     }
 
+    private var current: VideoRecord { model.video(video.id) ?? video }
+
     var body: some View {
         Group {
-            if video.fileURL == nil {
+            if current.fileURL == nil {
                 missing
-            } else if video.isAudio {
+            } else if current.isAudio {
                 audioBody
             } else {
                 videoBody

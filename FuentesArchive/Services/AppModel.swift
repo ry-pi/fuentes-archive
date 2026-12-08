@@ -53,12 +53,11 @@ final class AppModel: ObservableObject {
     private init() {
         snapshot = LibraryStore.shared.snapshot()
         LibraryStore.shared.onChange = { [weak self] in
-            let apply: () -> Void = {
+            let apply = {
                 MainActor.assumeIsolated {
                     self?.snapshot = LibraryStore.shared.snapshot()
+                    WidgetBridge.shared.syncActivity(force: false)
                 }
-                WidgetBridge.shared.refreshSnapshot(force: false)
-                WidgetBridge.shared.syncActivity(force: false)
             }
             if Thread.isMainThread {
                 apply()
@@ -67,16 +66,12 @@ final class AppModel: ObservableObject {
             }
         }
         DownloadManager.shared.onEvent = { [weak self] id, event in
-            let work: () -> Void = {
+            let work = {
                 MainActor.assumeIsolated {
                     _ = self?.handle(id, event)
                 }
             }
-            if Thread.isMainThread {
-                work()
-            } else {
-                DispatchQueue.main.async(execute: work)
-            }
+            DispatchQueue.main.async(execute: work)
         }
         DownloadManager.shared.reconnect()
         WidgetBridge.shared.refreshSnapshot(force: true)
@@ -820,7 +815,14 @@ final class AppModel: ObservableObject {
         switch event {
         case let .progress(fraction, written, expected, done, total):
             let now = Date()
-            if fraction < 0.999, let last = lastProgressWrite[id], now.timeIntervalSince(last) < 0.5 { return }
+            let shownWritten = expected > 0 ? min(max(written, 0), expected) : max(written, 0)
+            let shownFraction: Double
+            if expected > 0 {
+                shownFraction = min(1, Double(shownWritten) / Double(expected))
+            } else {
+                shownFraction = min(1, max(fraction, 0))
+            }
+            if shownFraction < 0.999, let last = lastProgressWrite[id], now.timeIntervalSince(last) < 0.5 { return }
             lastProgressWrite[id] = now
             LibraryStore.shared.update { state in
                 guard var record = state.videos[id] else { return }
@@ -828,8 +830,8 @@ final class AppModel: ObservableObject {
                 let previousBytes = record.bytesWritten
                 let elapsed = Date().timeIntervalSince(record.updatedAt)
                 record.status = .downloading
-                record.progress = fraction
-                if written > 0 { record.bytesWritten = written }
+                record.progress = shownFraction
+                if shownWritten > 0 { record.bytesWritten = shownWritten }
                 if expected > 0 { record.bytesExpected = expected }
                 record.segmentDone = done
                 record.segmentTotal = total

@@ -562,7 +562,7 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Appearance") { ThemeSettings() }
+                NavigationLink("Appearance") { AppearanceSettings() }
                 NavigationLink("Downloads") { AutoDownloadSettings() }
                 NavigationLink("Playback") { PlaybackSettings() }
                 NavigationLink("Library") { LibrarySettings() }

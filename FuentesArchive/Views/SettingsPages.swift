@@ -10,7 +10,7 @@ enum SettingsAccess {
     }
 }
 
-struct ThemeSettings: View {
+struct AppearanceSettings: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
@@ -170,6 +170,10 @@ struct DebugSettings: View {
 
     var body: some View {
         List {
+            Section {
+                Text("Version \(AppVersion.current)")
+            }
+            .listRowBackground(Theme.card)
             Section {
                 Toggle("Verbose HTTP log", isOn: SettingsAccess.binding(model, \.verboseLog))
                 NavigationLink("Background refresh log") { RefreshLogView() }

@@ -34,8 +34,8 @@ Paths are relative to the repo root. Line numbers drift; names below are the sta
   - `resolve(capHeight:)` still picks the highest such stream at or under the Settings cap (or the next size up). The add-link sheet does not use that as the only choice; it preselects `QualityDefault.closestID` and downloads the row the user picks.
   - `YouTubeKit.Stream.filesize` is not public. YouTube rows show size unknown unless a later HEAD fills it. Rumble sizes come from embed metadata or HEAD of a direct file.
 - `FuentesArchive/Services/DownloadManager.swift` — two sessions:
-  - `transfer`: foreground `URLSessionConfiguration.default`, used by `startFile` and segment `fill`.
-  - `session`: background configuration `com.local.fuentesarchive.downloads`, created in `reconnect` and enumerated by `liveTasks`, but the byte tasks are started on `transfer`.
+  - `session`: background configuration `com.local.fuentesarchive.downloads`. Direct files, resume data, and HLS segments are `downloadTask`s on this session. `taskDescription` holds the `TaskNote`.
+  - `transfer`: a foreground session kept so `liveTasks` can still see an older in-flight task. New byte tasks are not started on it.
   - Direct files keep `resume.data` on pause. HLS/tar keep `seg-#####.part` files and `manifest.json`.
   - Up to 8 segment tasks in flight. Segment failures retry 4 times unless HTTP 404 or 410.
 - `FuentesArchive/Services/AppModel.swift` — sync, queue, `pump` / `start`, link sheet fetch, import/export. `maxConcurrent` is clamped to 1...4 in `pump`.

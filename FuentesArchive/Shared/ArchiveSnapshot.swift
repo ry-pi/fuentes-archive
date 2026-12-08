@@ -177,7 +177,11 @@ enum AppGroup {
             containerURL: container,
             defaultsIdentifier: defaultsID
         )
-        cached = (bundle.bundlePath, report)
+        if report.containerURL != nil {
+            cached = (bundle.bundlePath, report)
+        } else {
+            cached = nil
+        }
         return report
     }
 
@@ -221,8 +225,8 @@ enum AppGroup {
         var values: [String] = []
         let bundles = bundleIDs + ["com.local.fuentesarchive"]
         for team in teams where team.count >= 8 {
-            values.append("group.\(team).com.local.fuentesarchive")
             values.append("group.com.local.fuentesarchive.\(team)")
+            values.append("group.\(team).com.local.fuentesarchive")
             for bundle in bundles {
                 values.append("group.\(team).\(bundle)")
                 values.append("group.\(bundle).\(team)")
@@ -516,7 +520,8 @@ enum SnapshotBytes {
             if value >= 10 { return String(format: "%.0f", value.rounded()) }
             return String(format: "%.1f", value)
         }
-        if expected > 0 { return "\(mega(written))/\(mega(expected)) MB" }
+        let shown = expected > 0 ? min(written, expected) : written
+        if expected > 0 { return "\(mega(shown))/\(mega(expected)) MB" }
         return "\(mega(written)) MB"
     }
 

@@ -451,6 +451,98 @@ enum FileNames {
     }
 }
 
+enum TransferProgress {
+    struct Reading: Equatable {
+        var written: Int64
+        var expected: Int64
+    }
+
+    /// `taskWritten` and `taskExpected` come from URLSession. Content-Range is the full object size.
+    /// If the task only counted the new slice, add the range start once. Never report more than the total.
+    static func reconcile(taskWritten: Int64, taskExpected: Int64, status: Int, contentLength: Int64, contentRange: String?) -> Reading {
+        let range = parseContentRange(contentRange)
+        var expected: Int64 = 0
+        if let total = range?.total, total > 0 {
+            expected = total
+        } else if taskExpected > 0 {
+            expected = taskExpected
+        } else if status == 200, contentLength > 0 {
+            expected = contentLength
+        }
+        var written = max(taskWritten, 0)
+        if let start = range?.start, start > 0, written < start {
+            written += start
+        }
+        if expected > 0 {
+            written = min(written, expected)
+        }
+        return Reading(written: written, expected: max(expected, 0))
+    }
+
+    struct ByteRange: Equatable {
+        var start: Int64
+        var total: Int64?
+    }
+
+    static func parseContentRange(_ header: String?) -> ByteRange? {
+        guard let header else { return nil }
+        let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix("bytes") else { return nil }
+        let body = trimmed.drop { $0 != " " }.dropFirst()
+        let parts = body.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        let bounds = parts[0].split(separator: "-").map(String.init)
+        guard let start = Int64(bounds.first ?? "") else { return nil }
+        let total: Int64?
+        if parts[1] == "*" {
+            total = nil
+        } else {
+            total = Int64(parts[1])
+        }
+        return ByteRange(start: start, total: total)
+    }
+}
+
+enum YouTubeByteEstimate {
+    static func fromBitrate(bitsPerSecond: Int, duration: Double) -> Int64? {
+        guard bitsPerSecond > 0, duration.isFinite, duration > 0 else { return nil }
+        return Int64((Double(bitsPerSecond) * duration / 8.0).rounded())
+    }
+
+    static func pair(videoBitsPerSecond: Int, audioBitsPerSecond: Int, duration: Double) -> Int64? {
+        fromBitrate(bitsPerSecond: videoBitsPerSecond + audioBitsPerSecond, duration: duration)
+    }
+}
+
+enum LogRedaction {
+    static func url(_ raw: String) -> String {
+        guard var components = URLComponents(string: raw) else { return raw }
+        guard components.query != nil || components.fragment != nil else { return raw }
+        components.query = nil
+        components.fragment = nil
+        return components.string ?? raw
+    }
+
+    static func text(_ raw: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"https?://\S+"#) else { return raw }
+        let ns = raw as NSString
+        var out = ""
+        var cursor = 0
+        for match in regex.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+            let range = match.range
+            if range.location > cursor {
+                out += ns.substring(with: NSRange(location: cursor, length: range.location - cursor))
+            }
+            out += url(ns.substring(with: range))
+            cursor = range.location + range.length
+        }
+        if cursor < ns.length {
+            out += ns.substring(from: cursor)
+        }
+        return out
+    }
+}
+
 enum RetryPolicy {
     static let maxAutomaticAttempts = 5
     static func delay(for attempt: Int) -> TimeInterval {
