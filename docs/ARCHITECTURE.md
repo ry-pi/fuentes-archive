@@ -1,0 +1,56 @@
+# Architecture
+
+Fuentes Archive is one iOS app plus a widget extension. There is no server. The phone scrapes the Nicholas J. Fuentes Rumble Videos tab, stores metadata in a JSON file, and downloads media into the app Documents directory.
+
+Current release in the tree: marketing version **1.10.7**, build **18** (`scripts/gen_xcodeproj.py`). Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking is `minimal`.
+
+## Targets
+
+| Target | Product | Sources |
+| --- | --- | --- |
+| App | `FuentesArchive.app` | `FuentesArchive/**` plus `FuentesArchive/Shared/ArchiveSnapshot.swift` |
+| Widget | `FuentesArchiveWidgets.appex` | `FuentesArchiveWidgets/**` plus the same `ArchiveSnapshot.swift` |
+| Tests | `FuentesArchiveTests` | `FuentesArchiveTests/**`, host is the app |
+
+`scripts/gen_xcodeproj.py` is the project generator. Do not hand-edit `project.pbxproj` and expect it to survive the next generation.
+
+The widget bundle type is flattened on purpose. `GalleryWidgets` is a `WidgetBundle`, but `ArchiveWidgetsBundle` inserts `GalleryWidgets().body` instead of nesting the bundle. Nesting `WidgetBundle` inside `WidgetBundle` failed CI.
+
+## Processes
+
+```text
+Rumble HTML / oEmbed / embed JSON
+YouTubeKit 0.4.11 (local JavaScriptCore, then remote)
+        │
+        ▼
+AppModel  (@MainActor)  ── LibraryStore (library.json)
+        │                      Documents/Videos
+        ▼
+DownloadManager (URLSession delegate queue)
+        │
+        ▼
+WidgetBridge ── App Group container or UserDefaults suite
+        │
+        ▼
+Widget extension reads ArchiveSnapshot only
+```
+
+`AppModel` is the only object the SwiftUI tabs observe. `LibraryStore` is the disk lock. `DownloadManager` is a singleton `URLSession` delegate and is not isolated to the main actor. It hops UI events back with `DispatchQueue.main.async` in `emit`.
+
+## Tabs
+
+`RootView` is a `TabView` with four sections (`ArchiveSection`): Videos, Downloads, Player, Settings. Compact inline titles. Search sits under the title on Videos, Downloads, and Player. The header text is `Synced: <date>` or `Synced: not yet` (`ArchiveViews.swift`).
+
+Theme is red-accent dark greys (`Theme.gold` is `Color(red: 0.86, green: 0.16, blue: 0.20)`), with Light / Dark / OLED. OLED backgrounds are black. Dark uses iOS greys. Default appearance is dark.
+
+## What the app will not download by itself
+
+Automatic sync reads only `https://rumble.com/c/nickjfuentes/videos`. Shorts, livestreams, and the All tab are not part of that sync. The debug Rumble sample may walk Live and Shorts. A pasted link can be any public Rumble video or a YouTube watch, youtu.be, or Shorts URL.
+
+The first successful sync is a baseline: videos already on the channel are listed and not queued. Later syncs stop when a page is entirely known ids and queue the new public videos in that span.
+
+## External packages
+
+YouTubeKit **0.4.11** from `https://github.com/alexeichhorn/YouTubeKit.git`, exact version, product `YouTubeKit` linked only to the app target. Pin revision is in `FuentesArchive.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`. `YouTubeKitPin.version` is the string `"0.4.11"`. There is no public version constant in the package.
+
+Types that have collided with other modules are written `YouTubeKit.Stream` and `YouTubeKit.YouTube`. `YouTubeKit.SignatureSolverError` and `YouTube.ExtractionMethod.local` exist only when JavaScriptCore is available, and those uses stay inside `#if canImport(JavaScriptCore)`.

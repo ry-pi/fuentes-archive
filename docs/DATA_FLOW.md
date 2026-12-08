@@ -1,0 +1,53 @@
+# Data flow
+
+## Sync
+
+1. `AppModel.performSync` fetches `Channel.videosPage` (`https://rumble.com/c/nickjfuentes/videos`).
+2. `ListingParser.parse` builds `ListedVideo` rows. A Cloudflare interstitial sets `challenged` and does not wipe the library.
+3. `upsert` updates titles and metadata in `LibraryStore` without clearing `watched`, playback position, or an in-progress download.
+4. `AutoQueue.plan` decides which new ids to queue. The first success sets `baselineReady` and does not download the historical catalog.
+5. `pump` starts up to `maxConcurrent` downloads when Wi-Fi allows (or when Wi-Fi-only is off).
+6. `lastSync` updates only after a successful pass. The Videos header reads that date as `Synced:`.
+
+## Rumble download
+
+1. `start` either reuses `VideoRecord.request` (manual quality) or calls `RumbleClient.resolve` with `Settings.quality.capHeight`.
+2. `DownloadManager.begin`:
+   - Direct MP4/WebM/M4A: one `transfer.downloadTask`.
+   - HLS or tar: download the playlist, pick a variant under the cap, fetch segments on `transfer` (max 8).
+3. Progress events hit `AppModel.handle` on the main queue. Writes are throttled to about twice a second until the fraction is at least 0.999.
+4. The row text uses `SnapshotBytes.progress` (`35/102 MB`), not `ByteCountFormatter`, so it does not show “Zero KB”.
+5. On finish, `MediaCheck` rejects a file with no duration or, for audio, no audio track. A good file is moved to `Documents/Videos` and the row becomes `.downloaded`.
+6. Optional Photos copy runs only for `.mp4`.
+
+Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments cancels tasks and leaves `seg-#####.part`. `resume` prefers resume data, otherwise continues missing segment indexes from `manifest.json`.
+
+`concatenate` deletes each source piece after it is appended. A failure halfway through that copy cannot rebuild the missing pieces from disk.
+
+## YouTube download
+
+1. The add-link sheet calls `fetchYouTubeLink` or `fetchRumbleLink`. Errors are `LinkFetchError` (a `LocalizedError`). YouTube failures are appended to `YouTubeLog` with the URL, video id, stage, message, and kit version.
+2. `YouTubeArchive.catalog` uses `YouTubeKit.YouTube(videoID:methods:)` with `[.local, .remote]` when JavaScriptCore exists, otherwise `[.remote]`.
+3. The sheet lists `DownloadChoice` rows. The preselected id is `QualityDefault.closestID` against the Settings cap. Download calls `downloadFetched`, which inserts `yt-<11 char id>` and then `download(_:choice:)` so `request.url` is the chosen progressive MP4. `start` does not re-resolve that URL through Rumble.
+4. If no progressive MP4 with audio exists, the sheet says so and does not mux DASH.
+
+## Playback
+
+1. `ArchivePlayer` builds a `PlayingItem` on the file URL.
+2. `PlayerLayerView`’s backing layer is an `AVPlayerLayer`. `layoutSubviews` sets the layer frame to the view bounds. The host asks for at least 220 points of height.
+3. `VideoPresentation.enableTracks` runs on open, when the item is ready, when the scene becomes active, when Picture in Picture asks to restore the UI, and when playback resumes. Background audio is unchanged: the player policy stays `.continuesIfPossible` while that setting is on.
+4. Leaving the app with background audio off pauses and deactivates the audio session (`setBackgroundHold`). Coming back reactivates it and re-enables video tracks.
+5. `watched` is stored on the record and in schema 1 backups. Old backups decode it as false.
+
+## Widgets
+
+1. `WidgetBridge.makeSnapshot` copies saved videos (up to 8), counts, last sync, and byte totals into `ArchiveSnapshot`.
+2. `SnapshotStore.save` calls `AppGroup.inspect(force: true)`.
+3. `AppGroup` candidate order is: groups parsed from `embedded.mobileprovision` (wildcards expanded), groups parsed from the executable’s code-signature entitlements, `ArchiveAppGroup` / `group.com.local.fuentesarchive`, then `group.<team>.…` and `group.<bundle>.<team>` guesses.
+4. A candidate is usable only when `containerURL(forSecurityApplicationGroupIdentifier:)` returns a directory and a probe file can be written and read back (`sharedProbe`). `UserDefaults(suiteName:)` is recorded as available only after that container round-trip also succeeds. A non-nil `UserDefaults` object alone is not treated as shared.
+5. The widget’s `SnapshotProvider` calls `SnapshotStore.loadRead()`. No container and no snapshot means `groupAvailable == false`, and the views show the unavailable message.
+6. The app reloads timelines on launch, scene active, scene background, sync, download progress (about every 8 seconds), and completion.
+
+## Backup
+
+`ArchiveTransfer.exportData` writes schema 1: settings (including appearance and playback), `lastSync`, watermark, known and ignored ids, log, and `VideoRecord`s. Import is merge or replace. Merge keeps a local `watched` flag if either side has it, and keeps the larger `playbackSeconds`. Replace uses the file as the source of truth after `imported` drops missing media.
