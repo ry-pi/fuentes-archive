@@ -4,7 +4,7 @@ iOS app that saves public uploads from the Nicholas J. Fuentes Rumble Videos tab
 
 | | |
 | --- | --- |
-| Version in this tree | 1.10.8 (19) |
+| Version in this tree | 1.10.9 (20) |
 | Bundle id | `com.local.fuentesarchive` |
 | Widget | `com.local.fuentesarchive.widgets` |
 | Channel | https://rumble.com/c/nickjfuentes/videos |
@@ -15,7 +15,7 @@ iOS app that saves public uploads from the Nicholas J. Fuentes Rumble Videos tab
 
 - Sync the Videos tab. The first sync lists what is already there and does not download it. Later syncs queue new public videos.
 - Pick a quality before a download, including a pasted Rumble or YouTube link. YouTube uses a progressive MP4 with audio (YouTubeKit 0.4.11). Automatic downloads still follow Settings → Downloads.
-- Watch in the app with background audio, Picture in Picture, and lock-screen controls. A red checkmark marks a video watched once playback finishes or reaches the last two minutes.
+- Watch in the app with background audio, Picture in Picture, and lock-screen controls. A red checkmark marks a video completed once playback finishes, the playhead reaches the last two minutes, or you mark it from a long-press menu or the player. Appearance chooses Videos, Downloads, Player, or hide everywhere. A finished download also stores its quality (resolution, source, container, bitrate, size, and date).
 - Export or import a schema 1 JSON backup of settings and metadata. Media files stay on disk.
 - Home-screen widgets and a Live Activity read a snapshot from the App Group. If SideStore did not grant a group, the widget says so instead of pretending the library is empty.
 

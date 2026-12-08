@@ -266,6 +266,54 @@ final class ArchiveTests: XCTestCase {
         XCTAssertNil(record.request)
         XCTAssertEqual(record.bytesPerSecond, 0)
         XCTAssertEqual(record.segmentDone, 1)
+        XCTAssertNil(record.savedQuality)
+        XCTAssertFalse(record.watched)
+    }
+
+    func testQualityAndCompletedRoundTrip() throws {
+        var record = try sampleRecord(status: "downloaded")
+        record.watched = true
+        record.playbackSeconds = 40
+        record.savedQuality = SavedQuality(
+            height: 1080,
+            label: "1080p",
+            source: SavedQuality.rumbleProgressive,
+            container: "mp4",
+            bitrate: 4_000_000,
+            fileBytes: 80_000_000,
+            downloadedAt: Date(timeIntervalSince1970: 1_764_000_000)
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let again = try decoder.decode(VideoRecord.self, from: encoder.encode(record))
+        XCTAssertTrue(again.watched)
+        XCTAssertEqual(again.playbackSeconds, 40)
+        XCTAssertEqual(again.savedQuality?.height, 1080)
+        XCTAssertEqual(again.savedQuality?.label, "1080p")
+        XCTAssertEqual(again.savedQuality?.source, SavedQuality.rumbleProgressive)
+        XCTAssertEqual(again.savedQuality?.container, "mp4")
+        XCTAssertEqual(again.savedQuality?.bitrate, 4_000_000)
+        XCTAssertEqual(again.savedQuality?.fileBytes, 80_000_000)
+        var hidden = Settings()
+        hidden.completedOnPlayer = false
+        XCTAssertFalse(hidden.showsCompleted(on: .player))
+        XCTAssertTrue(hidden.showsCompleted(on: .videos))
+        hidden.completedHidden = true
+        XCTAssertFalse(hidden.showsCompleted(on: .videos))
+    }
+
+    func testAppGroupCleansTrailingDotAndDetectsHostProfile() {
+        XCTAssertEqual(AppGroup.clean("group.com.local.fuentesarchive."), "group.com.local.fuentesarchive")
+        XCTAssertNil(AppGroup.clean("group.com.local.fuentesarchive.$(TEAM_ID)"))
+        XCTAssertNil(AppGroup.clean("group.com.SideStore.SideStore.3RXRHWMP6P"))
+        XCTAssertEqual(AppGroup.tidy("group.com.SideStore.SideStore.3RXRHWMP6P."), "group.com.SideStore.SideStore.3RXRHWMP6P")
+        XCTAssertEqual(
+            AppGroup.hostInstallNote(profileGroups: ["group.com.SideStore.SideStore.3RXRHWMP6P"], applicationIDs: []),
+            "Running under the host app's profile (LiveContainer); widgets need a standalone install."
+        )
+        XCTAssertNil(AppGroup.hostInstallNote(profileGroups: ["group.com.local.fuentesarchive"], applicationIDs: ["TEAM.com.local.fuentesarchive"]))
     }
 
     func testTransferTextAndQualityLabel() {
@@ -639,6 +687,11 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(settings.deleteAfterDays, 0)
         XCTAssertEqual(settings.storageCapGB, 0)
         XCTAssertTrue(settings.notifyOnNew)
+        XCTAssertEqual(settings.appearance, .dark)
+        XCTAssertFalse(settings.completedHidden)
+        XCTAssertTrue(settings.showsCompleted(on: .videos))
+        XCTAssertTrue(settings.showsCompleted(on: .downloads))
+        XCTAssertTrue(settings.showsCompleted(on: .player))
     }
 
     func testAllocatedSizeReadsTheFileOnDisk() throws {

@@ -253,6 +253,7 @@ struct LibraryView: View {
                             Button("Delete file", role: .destructive) { model.deleteFile(video.id) }
                         }
                         Button("Hide from library", role: .destructive) { model.hide(video.id) }
+                        completedMenu(video, model: model)
                     }
                     .tag(video.id)
                 }
@@ -391,8 +392,22 @@ struct LibraryView: View {
     }
 }
 
+@ViewBuilder
+func completedMenu(_ video: VideoRecord, model: AppModel) -> some View {
+    if video.watched {
+        Button("Mark as Not Completed") { model.setCompleted(video.id, false) }
+    } else {
+        Button("Mark as Completed") { model.setCompleted(video.id, true) }
+    }
+    if video.playbackSeconds > 0.5 {
+        Button("Reset Progress") { model.resetProgress(video.id) }
+    }
+}
+
 struct VideoRow: View {
+    @EnvironmentObject private var model: AppModel
     let video: VideoRecord
+    var surface: CompletedSurface = .videos
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -431,7 +446,7 @@ struct VideoRow: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Theme.gold)
                     }
-                    if video.status == .downloaded, let quality = QualityLabel.display(video.qualityLabel) {
+                    if video.status == .downloaded, let quality = QualityLabel.display(video.qualityLabel) ?? video.savedQuality?.label {
                         Text(quality)
                             .font(.caption2)
                             .foregroundStyle(Theme.muted)
@@ -441,13 +456,13 @@ struct VideoRow: View {
                     ProgressView(value: video.progress)
                         .tint(Theme.gold)
                 }
-                if video.watched {
+                if video.watched && model.settings.showsCompleted(on: surface) {
                     HStack {
                         Spacer(minLength: 0)
                         Image(systemName: "checkmark")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.gold)
-                            .accessibilityLabel("Watched")
+                            .accessibilityLabel("Completed")
                     }
                 }
             }
@@ -508,6 +523,13 @@ struct VideoDetailView: View {
             Text(current.statusLabel)
                 .font(.headline)
                 .foregroundStyle(current.statusColor)
+            if let saved = current.savedQuality {
+                Text("\(saved.label) · \(saved.source) · \(saved.container.uppercased())")
+                    .font(.subheadline)
+                Text("\(Format.bytes(saved.fileBytes)) · \(Format.absolute(saved.downloadedAt))")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
             if current.status == .downloading {
                 ProgressView(value: current.progress)
                     .tint(Theme.gold)
@@ -728,6 +750,7 @@ struct StorageView: View {
                                 .foregroundStyle(Theme.muted)
                         }
                     }
+                    .contextMenu { completedMenu(video, model: model) }
                     .swipeActions {
                         Button("Delete", role: .destructive) { model.deleteFile(video.id) }
                     }
@@ -1016,6 +1039,7 @@ struct DownloadsView: View {
             } else {
                 ForEach(rows) { video in
                     DownloadRow(video: video)
+                        .contextMenu { completedMenu(video, model: model) }
                         .listRowBackground(Theme.card)
                 }
             }
@@ -1244,9 +1268,17 @@ struct DownloadRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(video.title).font(.headline).lineLimit(2)
-            Text(statusLine)
-                .font(.caption)
-                .foregroundStyle(Theme.muted)
+            HStack(spacing: 6) {
+                Text(statusLine)
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                if video.watched && model.settings.showsCompleted(on: .downloads) {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.gold)
+                        .accessibilityLabel("Completed")
+                }
+            }
             if video.status == .downloading || video.status == .paused {
                 ProgressView(value: clampedProgress)
                     .tint(Theme.gold)

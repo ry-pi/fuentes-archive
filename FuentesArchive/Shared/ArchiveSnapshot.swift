@@ -82,6 +82,7 @@ struct AppGroupReport: Equatable {
     var chosen: String?
     var containerURL: URL?
     var defaultsIdentifier: String?
+    var hostNote: String?
 
     var summary: String {
         var lines: [String] = []
@@ -96,6 +97,7 @@ struct AppGroupReport: Equatable {
             let mark = attempt.id == chosen ? " chosen" : ""
             lines.append("\(attempt.id): \(container), \(defaults)\(mark)")
         }
+        if let hostNote { lines.append(hostNote) }
         if chosen == nil {
             lines.append("Chosen: none")
             lines.append("No App Group is granted. UserDefaults(suiteName:) is not shared unless a container round-trip works, so the widget cannot read the snapshot. SideStore reads ALTAppGroups and the entitlements, then registers group.com.local.fuentesarchive.<team>. Reinstall this build so that group can be created.")
@@ -141,9 +143,11 @@ enum AppGroup {
         var profileGroups: [String] = []
         var binaryGroups: [String] = []
         var teams: [String] = []
+        var applicationIDs: [String] = []
         for data in provisions {
             profileGroups.append(contentsOf: groupIDs(inProvision: data))
             teams.append(contentsOf: teamIDs(inProvision: data))
+            applicationIDs.append(contentsOf: applicationIdentifiers(inProvision: data))
         }
         for data in binaries {
             binaryGroups.append(contentsOf: entitlementGroups(inMachO: data))
@@ -175,7 +179,8 @@ enum AppGroup {
             attempts: attempts,
             chosen: chosen,
             containerURL: container,
-            defaultsIdentifier: defaultsID
+            defaultsIdentifier: defaultsID,
+            hostNote: hostInstallNote(profileGroups: profileGroups, applicationIDs: applicationIDs)
         )
         if report.containerURL != nil {
             cached = (bundle.bundlePath, report)
@@ -193,8 +198,7 @@ enum AppGroup {
         var ids: [String] = []
         func add(_ values: [String]) {
             for value in values {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.contains(baseName), !trimmed.contains("*"), !ids.contains(trimmed) else { continue }
+                guard let trimmed = clean(value), !ids.contains(trimmed) else { continue }
                 ids.append(trimmed)
             }
         }
@@ -224,7 +228,7 @@ enum AppGroup {
     static func variants(teams: [String], bundleIDs: [String]) -> [String] {
         var values: [String] = []
         let bundles = bundleIDs + ["com.local.fuentesarchive"]
-        for team in teams where team.count >= 8 {
+        for team in teams where isRealTeam(team) {
             values.append("group.com.local.fuentesarchive.\(team)")
             values.append("group.\(team).com.local.fuentesarchive")
             for bundle in bundles {
@@ -270,6 +274,44 @@ enum AppGroup {
         return (true, defaultsOK)
     }
 
+    /// Drops a trailing dot from an unexpanded team suffix and rejects `$(...)` leftovers.
+    static func tidy(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.contains("$(") || text.contains("${") { return nil }
+        while text.hasSuffix(".") { text.removeLast() }
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.contains(where: { $0.isEmpty }) else { return nil }
+        guard text.hasPrefix("group.") else { return nil }
+        return text
+    }
+
+    static func clean(_ raw: String) -> String? {
+        guard let text = tidy(raw), text.contains(baseName) else { return nil }
+        return text
+    }
+
+    static func isRealTeam(_ team: String) -> Bool {
+        let trimmed = team.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 8, trimmed.count <= 12 else { return false }
+        return trimmed.allSatisfy { $0.isNumber || $0.isLetter }
+    }
+
+    static func hostInstallNote(profileGroups: [String], applicationIDs: [String]) -> String? {
+        let haystack = (profileGroups + applicationIDs).joined(separator: " ").lowercased()
+        guard haystack.contains("com.sidestore.sidestore") || haystack.contains("livecontainer") else { return nil }
+        return "Running under the host app's profile (LiveContainer); widgets need a standalone install."
+    }
+
+    static func applicationIdentifiers(inProvision data: Data) -> [String] {
+        guard let plist = plistSlice(data) else { return [] }
+        var ids = strings(plist["Name"])
+        if let entitlements = plist["Entitlements"] as? [String: Any] {
+            ids.append(contentsOf: strings(entitlements["application-identifier"]))
+            ids.append(contentsOf: strings(entitlements["com.apple.application-identifier"]))
+        }
+        return ids
+    }
+
     static func teamSuffix(in bundleID: String) -> String? {
         for part in bundleID.split(separator: ".").reversed() {
             let text = String(part)
@@ -285,7 +327,7 @@ enum AppGroup {
     static func groupIDs(inProvision data: Data) -> [String] {
         guard let plist = plistSlice(data),
               let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
-        return strings(entitlements["com.apple.security.application-groups"])
+        return strings(entitlements["com.apple.security.application-groups"]).compactMap(tidy)
     }
 
     static func teamIDs(inProvision data: Data) -> [String] {
@@ -311,8 +353,8 @@ enum AppGroup {
                 if !ok { break }
                 end = data.index(after: end)
             }
-            if let token = String(data: data[range.lowerBound..<end], encoding: .utf8), token.contains(baseName), !found.contains(token) {
-                found.append(token)
+            if let token = String(data: data[range.lowerBound..<end], encoding: .utf8), let cleaned = clean(token), !found.contains(cleaned) {
+                found.append(cleaned)
             }
             index = end
             if found.count > 12 { break }

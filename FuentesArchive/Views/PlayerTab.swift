@@ -28,6 +28,7 @@ struct PlayerTab: View {
             } else {
                 ForEach(rows) { video in
                     PlayerRow(video: video) { selected = video }
+                        .contextMenu { completedMenu(video, model: model) }
                         .listRowBackground(Theme.card)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { model.deleteFile(video.id) } label: {
@@ -152,6 +153,7 @@ struct PiPButton: View {
 }
 
 struct PlayerRow: View {
+    @EnvironmentObject private var model: AppModel
     let video: VideoRecord
     var play: () -> Void
 
@@ -163,10 +165,18 @@ struct PlayerRow: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
-                    Text(meta)
-                        .font(.caption)
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        Text(meta)
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(2)
+                        if video.watched && model.settings.showsCompleted(on: .player) {
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Theme.gold)
+                                .accessibilityLabel("Completed")
+                        }
+                    }
                 }
                 Spacer(minLength: 8)
                 Text(video.isAudio ? "Audio" : "Video")
@@ -258,6 +268,14 @@ struct ArchivePlayer: View {
         }
     }
 
+    private var completedToggle: some View {
+        Button(current.watched ? "Mark as Not Completed" : "Mark as Completed") {
+            model.setCompleted(current.id, !current.watched)
+        }
+        .buttonStyle(.bordered)
+        .tint(Theme.gold)
+    }
+
     private var missing: some View {
         VStack(spacing: 12) {
             Text("This file is no longer on the phone.")
@@ -287,11 +305,23 @@ struct ArchivePlayer: View {
                 .padding(12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 8) {
+                Text(current.title)
+                    .font(.headline)
+                    .lineLimit(2)
+                if current.watched && model.settings.showsCompleted(on: .player) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.gold)
+                        .accessibilityLabel("Completed")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !engine.message.isEmpty {
                 Text(engine.message)
                     .font(.footnote)
                     .foregroundStyle(Theme.danger)
             }
+            completedToggle
             transport
         }
         .padding(16)
@@ -346,9 +376,17 @@ struct ArchivePlayer: View {
             }
             .frame(width: 220, height: 220)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            Text(video.title)
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Text(current.title)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                if current.watched && model.settings.showsCompleted(on: .player) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.gold)
+                        .accessibilityLabel("Completed")
+                }
+            }
+            completedToggle
             if !engine.message.isEmpty {
                 Text(engine.message)
                     .font(.footnote)

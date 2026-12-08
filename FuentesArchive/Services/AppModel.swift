@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Network
 import UserNotifications
@@ -94,6 +95,7 @@ final class AppModel: ObservableObject {
         }
         monitor.start(queue: DispatchQueue(label: "archive.network"))
         scheduleRetries()
+        backfillSavedQuality()
     }
 
     var settings: Settings { snapshot.settings }
@@ -142,6 +144,41 @@ final class AppModel: ObservableObject {
             }
         }
         WidgetBridge.shared.refreshSnapshot(force: true)
+    }
+
+    /// Fills saved quality for files downloaded before the field existed. Does not block launch.
+    private func backfillSavedQuality() {
+        let pending = snapshot.videos.values.filter { $0.status == .downloaded && $0.savedQuality == nil && $0.relativePath != nil }
+        guard !pending.isEmpty else { return }
+        Task { @MainActor in
+            for record in pending {
+                guard let current = LibraryStore.shared.snapshot().videos[record.id],
+                      current.savedQuality == nil,
+                      current.status == .downloaded,
+                      let url = current.fileURL else { continue }
+                let measured = await Self.videoHeight(url)
+                let bytes = DiskUsage.fileBytes(url)
+                LibraryStore.shared.update { state in
+                    guard var item = state.videos[record.id], item.savedQuality == nil, item.status == .downloaded else { return }
+                    var saved = SavedQuality.captured(record: item, fileBytes: bytes > 0 ? bytes : item.bytesWritten, qualityText: item.qualityLabel ?? "")
+                    if saved.height == nil, let measured, measured > 0 {
+                        saved.height = measured
+                        saved.label = "\(measured)p"
+                        if item.qualityLabel == nil { item.qualityLabel = saved.label }
+                    }
+                    item.savedQuality = saved
+                    state.videos[record.id] = item
+                }
+            }
+        }
+    }
+
+    private static func videoHeight(_ url: URL) async -> Int? {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let size = try? await track.load(.naturalSize) else { return nil }
+        let height = Int(min(abs(size.width), abs(size.height)).rounded())
+        return height > 0 ? height : nil
     }
 
     func syncIfStale() {
@@ -200,7 +237,8 @@ final class AppModel: ObservableObject {
                 audioOnly: choice.audioOnly,
                 container: choice.container,
                 bytes: choice.bytes,
-                label: choice.title + " · " + choice.detail
+                label: choice.title + " · " + choice.detail,
+                bitrate: choice.bitrate > 0 ? choice.bitrate : nil
             )
             record.qualityLabel = record.request?.label
             record.bytesExpected = choice.bytes
@@ -229,6 +267,24 @@ final class AppModel: ObservableObject {
             return size > 0
         }.sorted { left, right in
             (left.published ?? left.updatedAt) > (right.published ?? right.updatedAt)
+        }
+    }
+
+    func setCompleted(_ id: String, _ completed: Bool) {
+        LibraryStore.shared.update { state in
+            guard var record = state.videos[id] else { return }
+            record.watched = completed
+            record.updatedAt = Date()
+            state.videos[id] = record
+        }
+    }
+
+    func resetProgress(_ id: String) {
+        LibraryStore.shared.update { state in
+            guard var record = state.videos[id] else { return }
+            record.playbackSeconds = 0
+            record.updatedAt = Date()
+            state.videos[id] = record
         }
     }
 
@@ -860,6 +916,7 @@ final class AppModel: ObservableObject {
                     record.bytesWritten = size
                     record.bytesExpected = max(record.bytesExpected, size)
                 }
+                record.savedQuality = SavedQuality.captured(record: record, fileBytes: size > 0 ? size : record.bytesWritten, qualityText: quality)
                 record.errorMessage = nil
                 record.attemptCount = 0
                 record.segmentDone = record.segmentTotal

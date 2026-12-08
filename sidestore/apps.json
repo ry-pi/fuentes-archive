@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.9",
+          "buildVersion": "20",
+          "date": "2026-12-08T20:40:00Z",
+          "localizedDescription": "Saved videos record their quality, and you can mark a video completed or not from any list and from the player. Appearance chooses which tabs show the completed checkmark.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.9-20/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.8",
           "buildVersion": "19",
           "date": "2026-12-08T02:40:00Z",

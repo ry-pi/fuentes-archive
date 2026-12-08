@@ -22,6 +22,19 @@ struct AppearanceSettings: View {
                     }
                 }
             }
+            Section {
+                Toggle("Hide everywhere", isOn: SettingsAccess.binding(model, \.completedHidden))
+                Toggle("Videos", isOn: SettingsAccess.binding(model, \.completedOnVideos))
+                    .disabled(model.settings.completedHidden)
+                Toggle("Downloads", isOn: SettingsAccess.binding(model, \.completedOnDownloads))
+                    .disabled(model.settings.completedHidden)
+                Toggle("Player", isOn: SettingsAccess.binding(model, \.completedOnPlayer))
+                    .disabled(model.settings.completedHidden)
+            } header: {
+                Text("Completed checkmark")
+            } footer: {
+                Text("Choose which tabs show the red checkmark on a video you have finished or marked completed. Hide everywhere turns them all off.")
+            }
             .listRowBackground(Theme.card)
         }
         .navigationTitle("Appearance")

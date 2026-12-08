@@ -16,7 +16,7 @@ Settings → Debug is `DebugSettings` in `FuentesArchive/Views/SettingsPages.swi
 | `rumble-net` / `youtube-net` | HEAD the site. Passes on HTTP status below 500. |
 | `settings` | Encodes and decodes a default `Settings`. Passes when appearance is `.dark`. |
 | `background` | Reads `BGTaskSchedulerPermittedIdentifiers` from `Bundle.main` and, if that is empty, from the on-disk `Info.plist`. Passes when `.refresh` and `.processing` match by suffix, plus `.continued` on iOS 26 and later when the compiler is new enough to register `BGContinuedProcessingTask`. Also requires `UIBackgroundModes` `fetch` and `processing`. The detail line lists the ids that were used. |
-| `widget` | `WidgetBridge.writeNow()`, then `AppGroup.inspect(force: true)`. The detail lists profile groups, binary groups, every candidate as container/defaults available or not, the chosen id, snapshot age, and saved count. The step passes only when a container URL exists. If none do, the text says no App Group is granted. |
+| `widget` | `WidgetBridge.writeNow()`, then `AppGroup.inspect(force: true)`. The detail lists profile groups, binary groups, every candidate as container/defaults available or not, the chosen id, snapshot age, and saved count. The step passes only when a container URL exists. If none do, the text says no App Group is granted. Group ids are trimmed of a trailing dot and of unexpanded `$(...)` values. If the embedded profile belongs to SideStore or LiveContainer, the report starts with "Running under the host app's profile (LiveContainer); widgets need a standalone install." |
 
 ## Logs
 

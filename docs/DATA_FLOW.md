@@ -36,7 +36,7 @@ Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments canc
 2. `PlayerLayerView`’s backing layer is an `AVPlayerLayer`. `layoutSubviews` sets the layer frame to the view bounds. The host asks for at least 220 points of height.
 3. `VideoPresentation.enableTracks` runs on open, when the item is ready, when the scene becomes active, when Picture in Picture asks to restore the UI, and when playback resumes. Background audio is unchanged: the player policy stays `.continuesIfPossible` while that setting is on.
 4. Leaving the app with background audio off pauses and deactivates the audio session (`setBackgroundHold`). Coming back reactivates it and re-enables video tracks.
-5. `watched` is stored on the record and in schema 1 backups. Old backups decode it as false.
+5. `watched` is the completed flag, stored on the record and in schema 1 backups. Old backups decode it as false. Playback can set it; the user can set or clear it, and can reset `playbackSeconds` to 0. `savedQuality` is written when a download finishes and is omitted from older files.
 
 ## Widgets
 

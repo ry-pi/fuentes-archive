@@ -57,6 +57,57 @@ struct DownloadRequest: Codable, Equatable {
     var container: String
     var bytes: Int64
     var label: String
+    /// Bits per second when the source published one. Missing on older library files.
+    var bitrate: Int? = nil
+}
+
+struct SavedQuality: Codable, Equatable {
+    static let rumbleProgressive = "Rumble progressive MP4"
+    static let rumbleHLS = "Rumble HLS"
+    static let youtube = "YouTube"
+
+    var height: Int?
+    /// Display height such as "1080p", or "Audio".
+    var label: String
+    var source: String
+    var container: String
+    var bitrate: Int?
+    var fileBytes: Int64
+    var downloadedAt: Date
+
+    static func captured(record: VideoRecord, fileBytes: Int64, qualityText: String, now: Date = Date()) -> SavedQuality {
+        let ext = ((record.relativePath as NSString?)?.pathExtension ?? record.request?.container ?? "mp4").lowercased()
+        let source = sourceName(record: record, qualityText: qualityText, container: ext)
+        let height = record.request?.height ?? height(in: qualityText)
+        let label = QualityLabel.display(qualityText) ?? height.map { "\($0)p" } ?? (record.request?.audioOnly == true ? "Audio" : "Video")
+        let bitrate = record.request?.bitrate
+        return SavedQuality(
+            height: (height ?? 0) > 0 ? height : nil,
+            label: label,
+            source: source,
+            container: ext.isEmpty ? "mp4" : ext,
+            bitrate: (bitrate ?? 0) > 0 ? bitrate : nil,
+            fileBytes: max(fileBytes, 0),
+            downloadedAt: now
+        )
+    }
+
+    private static func sourceName(record: VideoRecord, qualityText: String, container: String) -> String {
+        let watch = record.watchURL.lowercased()
+        if record.id.hasPrefix("yt-") || watch.contains("youtube.com") || watch.contains("youtu.be") {
+            return youtube
+        }
+        let kind = record.request?.kind ?? ""
+        if kind == "hls" || kind == "tar" || container == "ts" || qualityText.localizedCaseInsensitiveContains("mpeg-ts") || record.segmentTotal > 1 {
+            return rumbleHLS
+        }
+        return rumbleProgressive
+    }
+
+    private static func height(in text: String) -> Int? {
+        guard let display = QualityLabel.display(text), display.hasSuffix("p"), let value = Int(display.dropLast()), value > 0 else { return nil }
+        return value
+    }
 }
 
 struct VideoRecord: Codable, Identifiable, Equatable {
@@ -89,6 +140,8 @@ struct VideoRecord: Codable, Identifiable, Equatable {
     var manuallyAdded: Bool = false
     /// Set once playback finishes or gets within two minutes of the end. Nothing clears this.
     var watched: Bool = false
+    /// Present after a finished download. Older library files omit it.
+    var savedQuality: SavedQuality? = nil
 
     var isAudio: Bool {
         if request?.audioOnly == true { return true }
@@ -100,10 +153,10 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         case id, permalink, title, watchURL, thumbnailURL, published, duration, views, channelName
         case disposition, status, progress, bytesWritten, bytesExpected, relativePath, qualityLabel
         case errorMessage, attemptCount, nextRetryAt, segmentTotal, segmentDone, updatedAt
-        case request, bytesPerSecond, playbackSeconds, manuallyAdded, watched
+        case request, bytesPerSecond, playbackSeconds, manuallyAdded, watched, savedQuality
     }
 
-    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false, watched: Bool = false) {
+    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false, watched: Bool = false, savedQuality: SavedQuality? = nil) {
         self.id = id
         self.permalink = permalink
         self.title = title
@@ -131,6 +184,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         self.playbackSeconds = playbackSeconds
         self.manuallyAdded = manuallyAdded
         self.watched = watched
+        self.savedQuality = savedQuality
     }
 
     init(from decoder: Decoder) throws {
@@ -162,6 +216,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         playbackSeconds = try container.decodeIfPresent(Double.self, forKey: .playbackSeconds) ?? 0
         manuallyAdded = try container.decodeIfPresent(Bool.self, forKey: .manuallyAdded) ?? false
         watched = try container.decodeIfPresent(Bool.self, forKey: .watched) ?? false
+        savedQuality = try container.decodeIfPresent(SavedQuality.self, forKey: .savedQuality)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -193,6 +248,7 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         try container.encode(playbackSeconds, forKey: .playbackSeconds)
         try container.encode(manuallyAdded, forKey: .manuallyAdded)
         try container.encode(watched, forKey: .watched)
+        try container.encodeIfPresent(savedQuality, forKey: .savedQuality)
     }
 }
 
@@ -243,6 +299,11 @@ struct Settings: Codable, Equatable {
     var rememberPlayback: Bool = true
     var playbackSpeed: Double = 1
     var appearance: Appearance = .dark
+    /// When true, completed checkmarks are hidden on every tab.
+    var completedHidden: Bool = false
+    var completedOnVideos: Bool = true
+    var completedOnDownloads: Bool = true
+    var completedOnPlayer: Bool = true
 
     enum CodingKeys: String, CodingKey {
         case autoDownload, wifiOnly, quality, saveToPhotos, notify, maxPages, backfillCount, dismissedIntro, verboseLog
@@ -250,6 +311,16 @@ struct Settings: Codable, Equatable {
         case deleteWatched, deleteAfterDays, storageCapGB, notifyOnNew
         case backgroundAudio, autoPictureInPicture, skipSeconds, pauseOnDisconnect
         case resumeAfterInterruption, rememberPlayback, playbackSpeed, appearance
+        case completedHidden, completedOnVideos, completedOnDownloads, completedOnPlayer
+    }
+
+    func showsCompleted(on surface: CompletedSurface) -> Bool {
+        if completedHidden { return false }
+        switch surface {
+        case .videos: return completedOnVideos
+        case .downloads: return completedOnDownloads
+        case .player: return completedOnPlayer
+        }
     }
 
     init() {}
@@ -288,6 +359,10 @@ struct Settings: Codable, Equatable {
         } else {
             appearance = .dark
         }
+        completedHidden = try container.decodeIfPresent(Bool.self, forKey: .completedHidden) ?? false
+        completedOnVideos = try container.decodeIfPresent(Bool.self, forKey: .completedOnVideos) ?? true
+        completedOnDownloads = try container.decodeIfPresent(Bool.self, forKey: .completedOnDownloads) ?? true
+        completedOnPlayer = try container.decodeIfPresent(Bool.self, forKey: .completedOnPlayer) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -318,7 +393,15 @@ struct Settings: Codable, Equatable {
         try container.encode(rememberPlayback, forKey: .rememberPlayback)
         try container.encode(playbackSpeed, forKey: .playbackSpeed)
         try container.encode(appearance, forKey: .appearance)
+        try container.encode(completedHidden, forKey: .completedHidden)
+        try container.encode(completedOnVideos, forKey: .completedOnVideos)
+        try container.encode(completedOnDownloads, forKey: .completedOnDownloads)
+        try container.encode(completedOnPlayer, forKey: .completedOnPlayer)
     }
+}
+
+enum CompletedSurface {
+    case videos, downloads, player
 }
 
 struct LibraryState: Codable, Equatable {
