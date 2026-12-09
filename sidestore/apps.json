@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.10",
+          "buildVersion": "21",
+          "date": "2026-12-09T13:40:00Z",
+          "localizedDescription": "Widgets use the app group in the embedded profile, including group.com.SideStore.SideStore.<team>, and the debug report shows the group the widget extension resolved.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.10-21/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.9",
           "buildVersion": "20",
           "date": "2026-12-08T20:40:00Z",

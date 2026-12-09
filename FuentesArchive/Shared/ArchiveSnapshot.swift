@@ -75,6 +75,13 @@ struct AppGroupAttempt: Equatable {
     var defaults: Bool
 }
 
+struct WidgetGroupPulse: Codable, Equatable {
+    var chosen: String
+    var profileGroups: [String]
+    var bundleID: String
+    var writtenAt: Date
+}
+
 struct AppGroupReport: Equatable {
     var profileGroups: [String]
     var binaryGroups: [String]
@@ -82,7 +89,9 @@ struct AppGroupReport: Equatable {
     var chosen: String?
     var containerURL: URL?
     var defaultsIdentifier: String?
+    var workingIDs: [String]
     var hostNote: String?
+    var widgetPulse: WidgetGroupPulse?
 
     var summary: String {
         var lines: [String] = []
@@ -97,10 +106,23 @@ struct AppGroupReport: Equatable {
             let mark = attempt.id == chosen ? " chosen" : ""
             lines.append("\(attempt.id): \(container), \(defaults)\(mark)")
         }
+        if workingIDs.count > 1 {
+            lines.append("Working groups: \(workingIDs.joined(separator: ", "))")
+        }
         if let hostNote { lines.append(hostNote) }
+        if let widgetPulse {
+            let widgetChosen = widgetPulse.chosen.isEmpty ? "none" : widgetPulse.chosen
+            let widgetProfiles = widgetPulse.profileGroups.isEmpty ? "none" : widgetPulse.profileGroups.joined(separator: ", ")
+            lines.append("Widget group: \(widgetChosen)")
+            lines.append("Widget profile groups: \(widgetProfiles)")
+            lines.append("Widget bundle: \(widgetPulse.bundleID)")
+            lines.append("Widget heartbeat: \(AppGroup.pulseStamp(widgetPulse.writtenAt))")
+        } else {
+            lines.append("Widget group: no heartbeat yet")
+        }
         if chosen == nil {
             lines.append("Chosen: none")
-            lines.append("No App Group is granted. UserDefaults(suiteName:) is not shared unless a container round-trip works, so the widget cannot read the snapshot. SideStore reads ALTAppGroups and the entitlements, then registers group.com.local.fuentesarchive.<team>. Reinstall this build so that group can be created.")
+            lines.append("No App Group container accepted a file round-trip. The profile groups, including group.com.SideStore.SideStore.<team>, are tried before group.com.local.fuentesarchive.<team>. UserDefaults(suiteName:) is not shared unless that round-trip works.")
         }
         return lines.joined(separator: "\n")
     }
@@ -164,15 +186,19 @@ enum AppGroup {
         var chosen: String?
         var container: URL?
         var defaultsID: String?
+        var workingIDs: [String] = []
         for identifier in candidates {
             let probe = sharedProbe(identifier, fileManager: fileManager)
             attempts.append(AppGroupAttempt(id: identifier, container: probe.container, defaults: probe.defaults))
-            if container == nil, probe.container, let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+            guard probe.container, let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { continue }
+            workingIDs.append(identifier)
+            if container == nil {
                 chosen = identifier
                 container = url
                 if probe.defaults { defaultsID = identifier }
             }
         }
+        let pulse = readWidgetPulse(workingIDs: workingIDs, fileManager: fileManager)
         let report = AppGroupReport(
             profileGroups: unique(profileGroups),
             binaryGroups: unique(binaryGroups),
@@ -180,7 +206,9 @@ enum AppGroup {
             chosen: chosen,
             containerURL: container,
             defaultsIdentifier: defaultsID,
-            hostNote: hostInstallNote(profileGroups: profileGroups, applicationIDs: applicationIDs)
+            workingIDs: workingIDs,
+            hostNote: hostInstallNote(profileGroups: profileGroups, applicationIDs: applicationIDs),
+            widgetPulse: pulse
         )
         if report.containerURL != nil {
             cached = (bundle.bundlePath, report)
@@ -196,7 +224,13 @@ enum AppGroup {
 
     static func candidateIDs(provisionData: [Data], binaryData: [Data], plistGroups: [String], bundleIDs: [String] = [], knownTeams: [String] = []) -> [String] {
         var ids: [String] = []
-        func add(_ values: [String]) {
+        func addExact(_ values: [String]) {
+            for value in values {
+                guard let trimmed = tidy(value), !ids.contains(trimmed) else { continue }
+                ids.append(trimmed)
+            }
+        }
+        func addOwn(_ values: [String]) {
             for value in values {
                 guard let trimmed = clean(value), !ids.contains(trimmed) else { continue }
                 ids.append(trimmed)
@@ -217,11 +251,12 @@ enum AppGroup {
         for identifier in bundles {
             if let team = teamSuffix(in: identifier) { teams.append(team) }
         }
-        add(expandWildcards(profile, teams: teams, bundleIDs: bundles))
-        add(expandWildcards(binary, teams: teams, bundleIDs: bundles))
-        add(plistGroups)
-        add([fallback])
-        add(variants(teams: unique(teams), bundleIDs: bundles))
+        // Groups the profile and the signature actually name, including group.com.SideStore.SideStore.<team>.
+        addExact(expandWildcards(profile, teams: teams, bundleIDs: bundles))
+        addExact(expandWildcards(binary, teams: teams, bundleIDs: bundles))
+        addOwn(plistGroups)
+        addOwn([fallback])
+        addOwn(variants(teams: unique(teams), bundleIDs: bundles))
         return ids
     }
 
@@ -290,6 +325,12 @@ enum AppGroup {
         return text
     }
 
+    /// Profile and signature groups are tried as written. A binary string scan only keeps our group or a store group.
+    static func isGrantedGroup(_ identifier: String) -> Bool {
+        let lower = identifier.lowercased()
+        return lower.contains(baseName) || lower.contains("sidestore") || lower.contains("livecontainer") || lower.contains("altstore")
+    }
+
     static func isRealTeam(_ team: String) -> Bool {
         let trimmed = team.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 8, trimmed.count <= 12 else { return false }
@@ -299,8 +340,57 @@ enum AppGroup {
     static func hostInstallNote(profileGroups: [String], applicationIDs: [String]) -> String? {
         let haystack = (profileGroups + applicationIDs).joined(separator: " ").lowercased()
         guard haystack.contains("com.sidestore.sidestore") || haystack.contains("livecontainer") else { return nil }
-        return "Running under the host app's profile (LiveContainer); widgets need a standalone install."
+        return "Profile grants SideStore's group. The app and widget try that container before group.com.local.fuentesarchive.<team>."
     }
+
+    static func writeWidgetPulse(bundle: Bundle = .main, fileManager: FileManager = .default) {
+        let report = inspect(bundle: bundle, fileManager: fileManager)
+        guard !report.workingIDs.isEmpty else { return }
+        let pulse = WidgetGroupPulse(
+            chosen: report.chosen ?? "",
+            profileGroups: report.profileGroups,
+            bundleID: bundle.bundleIdentifier ?? "",
+            writtenAt: Date()
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(pulse) else { return }
+        for identifier in report.workingIDs {
+            if let root = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                try? data.write(to: root.appendingPathComponent(widgetPulseFile), options: .atomic)
+            }
+            UserDefaults(suiteName: identifier)?.set(data, forKey: widgetPulseKey)
+        }
+    }
+
+    static func readWidgetPulse(workingIDs: [String], fileManager: FileManager = .default) -> WidgetGroupPulse? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var best: WidgetGroupPulse?
+        for identifier in workingIDs {
+            var data: Data?
+            if let root = fileManager.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                data = try? Data(contentsOf: root.appendingPathComponent(widgetPulseFile))
+            }
+            if data == nil {
+                data = UserDefaults(suiteName: identifier)?.data(forKey: widgetPulseKey)
+            }
+            guard let data, let pulse = try? decoder.decode(WidgetGroupPulse.self, from: data) else { continue }
+            if best == nil || pulse.writtenAt > (best?.writtenAt ?? .distantPast) {
+                best = pulse
+            }
+        }
+        return best
+    }
+
+    static func pulseStamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    static let widgetPulseFile = "widget-group.json"
+    static let widgetPulseKey = "fuentesarchive.widgetGroup"
 
     static func applicationIdentifiers(inProvision data: Data) -> [String] {
         guard let plist = plistSlice(data) else { return [] }
@@ -353,7 +443,10 @@ enum AppGroup {
                 if !ok { break }
                 end = data.index(after: end)
             }
-            if let token = String(data: data[range.lowerBound..<end], encoding: .utf8), let cleaned = clean(token), !found.contains(cleaned) {
+            if let token = String(data: data[range.lowerBound..<end], encoding: .utf8),
+               let cleaned = tidy(token),
+               isGrantedGroup(cleaned),
+               !found.contains(cleaned) {
                 found.append(cleaned)
             }
             index = end
@@ -365,7 +458,7 @@ enum AppGroup {
     /// Groups named in the LC_CODE_SIGNATURE entitlements blob, then a string scan.
     static func entitlementGroups(inMachO data: Data) -> [String] {
         if let slice = codeSignatureSlice(data), let groups = groupsInSignature(slice), !groups.isEmpty {
-            return groups
+            return groups.compactMap(tidy)
         }
         return groupIDs(inBinary: data)
     }
@@ -502,11 +595,13 @@ enum SnapshotStore {
 
     static func save(_ snapshot: ArchiveSnapshot) {
         let report = AppGroup.inspect(force: true)
-        if let root = report.containerURL {
-            try? write(snapshot, to: root)
-        }
-        if let identifier = report.defaultsIdentifier ?? report.chosen, let defaults = UserDefaults(suiteName: identifier) {
-            defaults.set(encoded(snapshot), forKey: defaultsKey)
+        let identifiers = report.workingIDs.isEmpty ? [report.chosen].compactMap { $0 } : report.workingIDs
+        let data = encoded(snapshot)
+        for identifier in identifiers {
+            if let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                try? write(snapshot, to: root)
+            }
+            UserDefaults(suiteName: identifier)?.set(data, forKey: defaultsKey)
         }
     }
 

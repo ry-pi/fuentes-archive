@@ -43,6 +43,7 @@ struct SnapshotProvider: TimelineProvider {
 
     private func entry() -> SnapshotEntry {
         let read = SnapshotStore.loadRead()
+        AppGroup.writeWidgetPulse()
         return SnapshotEntry(date: Date(), snapshot: read.snapshot, groupAvailable: read.available)
     }
 }

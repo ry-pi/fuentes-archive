@@ -8,7 +8,7 @@
 python3 scripts/gen_xcodeproj.py
 ```
 
-`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.9 (20)**. Background-task identifiers and `UIBackgroundModes` live only in `FuentesArchive/Info.plist`. The Xcode project does not also set `INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers` or `INFOPLIST_KEY_UIBackgroundModes`, so the built plist and the source file stay the same list CI checks.
+`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.10 (21)**. Background-task identifiers and `UIBackgroundModes` live only in `FuentesArchive/Info.plist`. The Xcode project does not also set `INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers` or `INFOPLIST_KEY_UIBackgroundModes`, so the built plist and the source file stay the same list CI checks.
 
 `sidestore/apps.json` needs a new `versions[0]` entry for that pair. Newest version first. `appPermissions` stays a JSON object:
 
@@ -93,7 +93,7 @@ Both Info.plists also contain:
 </array>
 ```
 
-Current SideStore (`FetchProvisioningProfilesOperation.adjustedGroupIdentifier`) reads groups from the Mach-O entitlements and then appends `.<team>`, producing `group.com.local.fuentesarchive.<team>`. Older AltStore, and signers such as Impactor’s SideStore path, read `ALTAppGroups` from Info.plist and register the same team suffix. A 1.10.6 device log showed the binary still containing `group.com.local.fuentesarchive` while `embedded.mobileprovision` had **no** `com.apple.security.application-groups`. In that state every `containerURL` is nil. Reinstall after `ALTAppGroups` is present so SideStore can create the group and put it on the profile.
+Current SideStore (`FetchProvisioningProfilesOperation.adjustedGroupIdentifier`) reads groups from the Mach-O entitlements and then appends `.<team>`, producing `group.com.local.fuentesarchive.<team>`. Older AltStore, and signers such as Impactor’s SideStore path, read `ALTAppGroups` from Info.plist and register the same team suffix. A LiveContainer+SideStore install can instead put only `group.com.SideStore.SideStore.<team>` on the profile. 1.10.10 tries the profile groups and the signed entitlements before the guessed ids, and writes the snapshot to every group whose container accepts a file. A 1.10.6 device log showed the binary still containing `group.com.local.fuentesarchive` while `embedded.mobileprovision` had **no** `com.apple.security.application-groups`. In that state every `containerURL` is nil. Reinstall after `ALTAppGroups` is present so SideStore can create the group and put it on the profile.
 
 `UserDefaults(suiteName:)` returning non-nil is not evidence the suite is shared. The debug step only marks defaults available after `AppGroup.sharedProbe` writes a file in the container and reads it back.
 

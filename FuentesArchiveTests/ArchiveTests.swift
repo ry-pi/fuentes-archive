@@ -311,7 +311,7 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(AppGroup.tidy("group.com.SideStore.SideStore.3RXRHWMP6P."), "group.com.SideStore.SideStore.3RXRHWMP6P")
         XCTAssertEqual(
             AppGroup.hostInstallNote(profileGroups: ["group.com.SideStore.SideStore.3RXRHWMP6P"], applicationIDs: []),
-            "Running under the host app's profile (LiveContainer); widgets need a standalone install."
+            "Profile grants SideStore's group. The app and widget try that container before group.com.local.fuentesarchive.<team>."
         )
         XCTAssertNil(AppGroup.hostInstallNote(profileGroups: ["group.com.local.fuentesarchive"], applicationIDs: ["TEAM.com.local.fuentesarchive"]))
     }
@@ -540,6 +540,27 @@ final class ArchiveTests: XCTestCase {
         XCTAssertTrue(sidestore.contains("group.com.local.fuentesarchive"))
         XCTAssertTrue(sidestore.contains("group.3RXRHWMP6P.com.local.fuentesarchive"))
         XCTAssertTrue(sidestore.contains("group.com.local.fuentesarchive.3RXRHWMP6P"))
+        let profile = """
+        junk<?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+          <key>Entitlements</key>
+          <dict>
+            <key>com.apple.security.application-groups</key>
+            <array><string>group.com.SideStore.SideStore.3RXRHWMP6P</string></array>
+          </dict>
+        </dict></plist>tail
+        """
+        let granted = AppGroup.candidateIDs(
+            provisionData: [Data(profile.utf8)],
+            binaryData: [Data("signed group.com.SideStore.SideStore.3RXRHWMP6P end".utf8)],
+            plistGroups: [AppGroup.fallback],
+            bundleIDs: ["com.local.fuentesarchive.3RXRHWMP6P"]
+        )
+        XCTAssertEqual(granted.first, "group.com.SideStore.SideStore.3RXRHWMP6P")
+        XCTAssertTrue(granted.contains("group.com.local.fuentesarchive"))
+        XCTAssertTrue(granted.contains("group.com.local.fuentesarchive.3RXRHWMP6P"))
+        XCTAssertLessThan(granted.firstIndex(of: "group.com.SideStore.SideStore.3RXRHWMP6P") ?? 99, granted.firstIndex(of: AppGroup.fallback) ?? 0)
         let permitted = [
             "com.local.fuentesarchive.3RXRHWMP6P.refresh",
             "com.local.fuentesarchive.3RXRHWMP6P.processing",

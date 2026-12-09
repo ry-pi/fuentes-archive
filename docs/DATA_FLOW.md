@@ -42,9 +42,9 @@ Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments canc
 
 1. `WidgetBridge.makeSnapshot` copies saved videos (up to 8), counts, last sync, and byte totals into `ArchiveSnapshot`.
 2. `SnapshotStore.save` calls `AppGroup.inspect(force: true)`.
-3. `AppGroup` candidate order is: groups parsed from `embedded.mobileprovision` (wildcards expanded), groups parsed from the executable’s code-signature entitlements, `ArchiveAppGroup` / `group.com.local.fuentesarchive`, then `group.<team>.…` and `group.<bundle>.<team>` guesses.
-4. A candidate is usable only when `containerURL(forSecurityApplicationGroupIdentifier:)` returns a directory and a probe file can be written and read back (`sharedProbe`). `UserDefaults(suiteName:)` is recorded as available only after that container round-trip also succeeds. A non-nil `UserDefaults` object alone is not treated as shared.
-5. The widget’s `SnapshotProvider` calls `SnapshotStore.loadRead()`. No container and no snapshot means `groupAvailable == false`, and the views show the unavailable message.
+3. `AppGroup` tries groups from `embedded.mobileprovision` first, including `group.com.SideStore.SideStore.<team>`, then groups from the signed entitlements, then `ArchiveAppGroup` / `group.com.local.fuentesarchive` and the `group.<team>.…` guesses. The app and the widget use that same order.
+4. A candidate is usable only when `containerURL(forSecurityApplicationGroupIdentifier:)` returns a directory and a probe file can be written and read back (`sharedProbe`). `UserDefaults(suiteName:)` is recorded as available only after that container round-trip also succeeds. A non-nil `UserDefaults` object alone is not treated as shared. `SnapshotStore.save` writes the snapshot into every group that passes.
+5. The widget’s `SnapshotProvider` calls `SnapshotStore.loadRead()` and then `AppGroup.writeWidgetPulse()`, which records the group the extension resolved. No container and no snapshot means `groupAvailable == false`, and the views show the unavailable message.
 6. The app reloads timelines on launch, scene active, scene background, sync, download progress (about every 8 seconds), and completion.
 
 ## Backup
