@@ -268,14 +268,6 @@ struct ArchivePlayer: View {
         }
     }
 
-    private var completedToggle: some View {
-        Button(current.watched ? "Mark as Not Completed" : "Mark as Completed") {
-            model.setCompleted(current.id, !current.watched)
-        }
-        .buttonStyle(.bordered)
-        .tint(Theme.gold)
-    }
-
     private var missing: some View {
         VStack(spacing: 12) {
             Text("This file is no longer on the phone.")
@@ -321,7 +313,6 @@ struct ArchivePlayer: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.danger)
             }
-            completedToggle
             transport
         }
         .padding(16)
@@ -386,7 +377,6 @@ struct ArchivePlayer: View {
                         .accessibilityLabel("Completed")
                 }
             }
-            completedToggle
             if !engine.message.isEmpty {
                 Text(engine.message)
                     .font(.footnote)

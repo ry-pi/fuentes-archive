@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.11",
+          "buildVersion": "22",
+          "date": "2026-12-10T00:55:00Z",
+          "localizedDescription": "The video and audio player no longer shows a Mark as Completed button. Long-press a video to mark it completed or not, or to reset progress. The red checkmark stays on the open title and on lists.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.11-22/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.10",
           "buildVersion": "21",
           "date": "2026-12-09T13:40:00Z",

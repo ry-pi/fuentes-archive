@@ -2,7 +2,7 @@
 
 Fuentes Archive is one iOS app plus a widget extension. There is no server. The phone scrapes the Nicholas J. Fuentes Rumble Videos tab, stores metadata in a JSON file, and downloads media into the app Documents directory.
 
-Current release in the tree: marketing version **1.10.10**, build **21** (`scripts/gen_xcodeproj.py`). A downloaded `VideoRecord` stores optional `savedQuality` (height, label, source, container, bitrate, file size, download date) and `watched` for completed status. Old library JSON omits both and still decodes. Settings stores `completedHidden` plus per-tab `completedOnVideos`, `completedOnDownloads`, and `completedOnPlayer`; missing keys default to showing the checkmark on every tab. Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking stays `minimal` so the unsigned IPA job is not blocked by actor isolation on `DownloadManager` and `LibraryStore`.
+Current release in the tree: marketing version **1.10.11**, build **22** (`scripts/gen_xcodeproj.py`). A downloaded `VideoRecord` stores optional `savedQuality` (height, label, source, container, bitrate, file size, download date) and `watched` for completed status. Old library JSON omits both and still decodes. Settings stores `completedHidden` plus per-tab `completedOnVideos`, `completedOnDownloads`, and `completedOnPlayer`; missing keys default to showing the checkmark on every tab. Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking stays `minimal` so the unsigned IPA job is not blocked by actor isolation on `DownloadManager` and `LibraryStore`.
 
 ## Targets
 

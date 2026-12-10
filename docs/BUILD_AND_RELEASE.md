@@ -8,7 +8,7 @@
 python3 scripts/gen_xcodeproj.py
 ```
 
-`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.10 (21)**. Background-task identifiers and `UIBackgroundModes` live only in `FuentesArchive/Info.plist`. The Xcode project does not also set `INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers` or `INFOPLIST_KEY_UIBackgroundModes`, so the built plist and the source file stay the same list CI checks.
+`Info.plist` files use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. The tree is **1.10.11 (22)**. Background-task identifiers and `UIBackgroundModes` live only in `FuentesArchive/Info.plist`. The Xcode project does not also set `INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers` or `INFOPLIST_KEY_UIBackgroundModes`, so the built plist and the source file stay the same list CI checks.
 
 `sidestore/apps.json` needs a new `versions[0]` entry for that pair. Newest version first. `appPermissions` stays a JSON object:
 
