@@ -24,7 +24,7 @@ struct AppearanceSettings: View {
             }
             Section {
                 Toggle("Hide everywhere", isOn: SettingsAccess.binding(model, \.completedHidden))
-                Toggle("Videos", isOn: SettingsAccess.binding(model, \.completedOnVideos))
+                Toggle("Fuentes", isOn: SettingsAccess.binding(model, \.completedOnVideos))
                     .disabled(model.settings.completedHidden)
                 Toggle("Downloads", isOn: SettingsAccess.binding(model, \.completedOnDownloads))
                     .disabled(model.settings.completedHidden)

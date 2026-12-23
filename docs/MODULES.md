@@ -19,7 +19,7 @@ Paths are relative to the repo root. Line numbers drift; names below are the sta
 
 ## Parsing
 
-- `FuentesArchive/Parsing/ListingParser.swift` — Videos-tab HTML. Prefers the `application/json` payload inside the page. Falls back to thumbnail tags. `Channel.videosPage` is the only automatic listing URL.
+- `FuentesArchive/Parsing/ListingParser.swift` — Videos-tab HTML. Prefers the `application/json` payload inside the page. Falls back to thumbnail tags. Sync reads `Channel.videosPage` and `Channel.livePage`. The livestreams parse keeps live rows; the Videos parse still drops them.
 - `FuentesArchive/Parsing/HTMLScanner.swift` — Cloudflare challenge detection, canonical URL, next page, brace extraction.
 - `FuentesArchive/Parsing/RumbleLink.swift` — pasted Rumble URLs, `RemoteVideo`, `ArchiveMatch`, `Retention`.
 - `FuentesArchive/Parsing/StreamResolver.swift` — embed player JSON (`ua`), variant selection, `DownloadChoice`, `DownloadOffers`, HLS helpers, `RetryPolicy`.

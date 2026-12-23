@@ -4,7 +4,7 @@ iOS app that saves public uploads from the Nicholas J. Fuentes Rumble Videos tab
 
 | | |
 | --- | --- |
-| Version in this tree | 1.10.11 (22) |
+| Version in this tree | 1.10.12 (23) |
 | Bundle id | `com.local.fuentesarchive` |
 | Widget | `com.local.fuentesarchive.widgets` |
 | Channel | https://rumble.com/c/nickjfuentes/videos |
@@ -13,10 +13,10 @@ iOS app that saves public uploads from the Nicholas J. Fuentes Rumble Videos tab
 
 ## What you can do
 
-- Sync the Videos tab. The first sync lists what is already there and does not download it. Later syncs queue new public videos.
+- The Fuentes tab syncs the Videos tab and the livestreams tab. The first sync lists what is already there and does not download it. Later syncs queue new public videos and finished streams. A streams fetch failure does not fail the video refresh. Manual downloads from other channels stay on Downloads and Player.
 - Pick a quality before a download, including a pasted Rumble or YouTube link. YouTube uses a progressive MP4 with audio (YouTubeKit 0.4.11). Automatic downloads still follow Settings → Downloads.
 - Watch in the app with background audio, Picture in Picture, and lock-screen controls. A red checkmark marks a video completed once playback finishes, the playhead reaches the last two minutes, or you mark it from a long-press menu. The open video shows that checkmark beside its title. Appearance chooses Videos, Downloads, Player, or hide everywhere. A finished download also stores its quality (resolution, source, container, bitrate, size, and date).
-- Export or import a schema 1 JSON backup of settings and metadata. Media files stay on disk.
+- Export or import a schema 1 JSON backup of settings and metadata. Media files stay on disk. Import queues a re-download for each backup video whose file is missing, using the saved quality when the backup recorded one.
 - Home-screen widgets and a Live Activity read a snapshot from the App Group. If SideStore did not grant a group, the widget says so instead of pretending the library is empty.
 
 Settings is one group of rows (Appearance, Downloads, Playback, Library, Sync & Backup, Debug) plus Restore hidden videos and Delete all saved files at the bottom.

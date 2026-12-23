@@ -268,6 +268,37 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(record.segmentDone, 1)
         XCTAssertNil(record.savedQuality)
         XCTAssertFalse(record.watched)
+        XCTAssertNil(record.queuedAt)
+        XCTAssertFalse(record.isStream)
+    }
+
+    func testFuentesTabHidesManualDownloadsFromOtherChannels() throws {
+        var feed = try sampleRecord(status: "catalogued")
+        XCTAssertTrue(FuentesFeed.shows(feed))
+        feed.manuallyAdded = true
+        feed.channelName = "Nicholas J. Fuentes"
+        XCTAssertTrue(FuentesFeed.shows(feed))
+        feed.channelName = "Someone Else"
+        feed.watchURL = "https://rumble.com/vother.html"
+        XCTAssertFalse(FuentesFeed.shows(feed))
+        feed.channelName = "YouTube"
+        feed.watchURL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+        XCTAssertFalse(FuentesFeed.shows(feed))
+        feed.manuallyAdded = false
+        XCTAssertTrue(FuentesFeed.shows(feed))
+    }
+
+    func testLivestreamPageKeepsALiveStream() {
+        let html = """
+        <html><head><link rel="canonical" href="https://rumble.com/c/nickjfuentes/livestreams"></head>
+        <body><script type="application/json">{"items":[{"object_type":"video","id":"99","permalink_id":"vlive1","title":"Live Stream","url":"https://rumble.com/vlive1.html","live":true,"livestream_status":"live","by":{"name":"Nicholas J. Fuentes","url":"https://rumble.com/c/nickjfuentes"}}]}</script></body></html>
+        """
+        let live = ListingParser.parse(html: html, pageURL: Channel.livePage)
+        XCTAssertEqual(live.items.map(\.title), ["Live Stream"])
+        XCTAssertEqual(live.items.first?.disposition, .live)
+        XCTAssertEqual(live.items.first?.isStream, true)
+        let videos = ListingParser.parse(html: html, pageURL: Channel.videosPage)
+        XCTAssertTrue(videos.items.isEmpty)
     }
 
     func testQualityAndCompletedRoundTrip() throws {

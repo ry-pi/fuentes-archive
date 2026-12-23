@@ -2,7 +2,7 @@
 
 ## Sync
 
-1. `AppModel.performSync` fetches `Channel.videosPage` (`https://rumble.com/c/nickjfuentes/videos`).
+1. `AppModel.performSync` fetches `Channel.videosPage` (`https://rumble.com/c/nickjfuentes/videos`), then `Channel.livePage`. A streams failure is logged and does not set `lastError`.
 2. `ListingParser.parse` builds `ListedVideo` rows. A Cloudflare interstitial sets `challenged` and does not wipe the library.
 3. `upsert` updates titles and metadata in `LibraryStore` without clearing `watched`, playback position, or an in-progress download.
 4. `AutoQueue.plan` decides which new ids to queue. The first success sets `baselineReady` and does not download the historical catalog.

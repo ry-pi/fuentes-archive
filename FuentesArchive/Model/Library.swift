@@ -142,6 +142,10 @@ struct VideoRecord: Codable, Identifiable, Equatable {
     var watched: Bool = false
     /// Present after a finished download. Older library files omit it.
     var savedQuality: SavedQuality? = nil
+    /// When this download was queued. Progress updates must not change it.
+    var queuedAt: Date? = nil
+    /// Listed from the channel livestreams tab.
+    var isStream: Bool = false
 
     var isAudio: Bool {
         if request?.audioOnly == true { return true }
@@ -153,10 +157,10 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         case id, permalink, title, watchURL, thumbnailURL, published, duration, views, channelName
         case disposition, status, progress, bytesWritten, bytesExpected, relativePath, qualityLabel
         case errorMessage, attemptCount, nextRetryAt, segmentTotal, segmentDone, updatedAt
-        case request, bytesPerSecond, playbackSeconds, manuallyAdded, watched, savedQuality
+        case request, bytesPerSecond, playbackSeconds, manuallyAdded, watched, savedQuality, queuedAt, isStream
     }
 
-    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false, watched: Bool = false, savedQuality: SavedQuality? = nil) {
+    init(id: String, permalink: String, title: String, watchURL: String, thumbnailURL: String?, published: Date?, duration: Double?, views: Int?, channelName: String?, disposition: Disposition, status: DownloadStatus, progress: Double, bytesWritten: Int64, bytesExpected: Int64, relativePath: String?, qualityLabel: String?, errorMessage: String?, attemptCount: Int, nextRetryAt: Date?, segmentTotal: Int, segmentDone: Int, updatedAt: Date, request: DownloadRequest? = nil, bytesPerSecond: Double = 0, playbackSeconds: Double = 0, manuallyAdded: Bool = false, watched: Bool = false, savedQuality: SavedQuality? = nil, queuedAt: Date? = nil, isStream: Bool = false) {
         self.id = id
         self.permalink = permalink
         self.title = title
@@ -185,6 +189,8 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         self.manuallyAdded = manuallyAdded
         self.watched = watched
         self.savedQuality = savedQuality
+        self.queuedAt = queuedAt
+        self.isStream = isStream
     }
 
     init(from decoder: Decoder) throws {
@@ -217,6 +223,8 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         manuallyAdded = try container.decodeIfPresent(Bool.self, forKey: .manuallyAdded) ?? false
         watched = try container.decodeIfPresent(Bool.self, forKey: .watched) ?? false
         savedQuality = try container.decodeIfPresent(SavedQuality.self, forKey: .savedQuality)
+        queuedAt = try container.decodeIfPresent(Date.self, forKey: .queuedAt)
+        isStream = try container.decodeIfPresent(Bool.self, forKey: .isStream) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -249,6 +257,18 @@ struct VideoRecord: Codable, Identifiable, Equatable {
         try container.encode(manuallyAdded, forKey: .manuallyAdded)
         try container.encode(watched, forKey: .watched)
         try container.encodeIfPresent(savedQuality, forKey: .savedQuality)
+        try container.encodeIfPresent(queuedAt, forKey: .queuedAt)
+        if isStream { try container.encode(isStream, forKey: .isStream) }
+    }
+}
+
+enum FuentesFeed {
+    /// Manual downloads stay on Downloads and Player. The Fuentes tab keeps feed items and manual items whose channel is Fuentes.
+    static func shows(_ record: VideoRecord) -> Bool {
+        guard record.manuallyAdded else { return true }
+        let channel = (record.channelName ?? "").lowercased()
+        if channel.contains("fuentes") { return true }
+        return record.watchURL.lowercased().contains("nickjfuentes")
     }
 }
 

@@ -30,6 +30,7 @@ struct ListedVideo: Equatable {
     var disposition: Disposition
     var channel: String?
     var channelURL: String?
+    var isStream: Bool = false
 }
 
 struct ListingPage: Equatable {
@@ -62,17 +63,18 @@ enum ListingParser {
             order.append(key)
         }
 
+        let streams = pageURL.path.contains("/livestreams")
         let payloads = HTMLScanner.jsonListings(in: html)
         if !payloads.isEmpty {
             for payload in payloads {
                 let items = payload["items"] as? [Any] ?? []
                 for raw in items {
-                    add(fromJSON(raw as? [String: Any]))
+                    add(fromJSON(raw as? [String: Any], streams: streams))
                 }
             }
         } else {
             for tag in HTMLScanner.thumbnailTags(in: html) {
-                add(fromThumbnail(tag))
+                add(fromThumbnail(tag, streams: streams))
             }
         }
         page.items = order.compactMap { merged[$0] }
@@ -86,10 +88,11 @@ enum ListingParser {
         return existing
     }
 
-    private static func fromJSON(_ item: [String: Any]?) -> ListedVideo? {
+    private static func fromJSON(_ item: [String: Any]?, streams: Bool) -> ListedVideo? {
         guard let item else { return nil }
         let disposition = disposition(for: item)
-        if disposition == .short || disposition == .live || disposition == .ignored { return nil }
+        if disposition == .short || disposition == .ignored { return nil }
+        if disposition == .live && !streams { return nil }
         var watch = HTMLScanner.stripTracking(string(item["url"]) ?? "")
         watch = HTMLScanner.absoluteRumble(watch)
         let permalink = string(item["permalink_id"]).flatMap { $0.isEmpty ? nil : $0 } ?? HTMLScanner.permalink(from: watch)
@@ -110,7 +113,8 @@ enum ListingParser {
             views: int(item["views"]),
             disposition: disposition,
             channel: string(by?["name"]),
-            channelURL: string(by?["url"])
+            channelURL: string(by?["url"]),
+            isStream: streams
         )
     }
 
@@ -132,7 +136,7 @@ enum ListingParser {
         return .downloadable
     }
 
-    private static func fromThumbnail(_ tag: String) -> ListedVideo? {
+    private static func fromThumbnail(_ tag: String, streams: Bool) -> ListedVideo? {
         let attrs = HTMLScanner.attributes(in: tag)
         let title = (attrs["video-title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var watch = HTMLScanner.stripTracking(attrs["url"] ?? "")
@@ -159,7 +163,8 @@ enum ListingParser {
             views: int(attrs["views"]),
             disposition: disposition,
             channel: attrs["name"] ?? attrs["creator-name"],
-            channelURL: attrs["creator-url"]
+            channelURL: attrs["creator-url"],
+            isStream: streams
         )
     }
 

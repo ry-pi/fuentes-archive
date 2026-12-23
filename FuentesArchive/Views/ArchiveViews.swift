@@ -169,7 +169,7 @@ struct RootView: View {
         return TabView(selection: $model.section) {
             NavigationStack { library }
                 .tag(ArchiveSection.videos)
-                .tabItem { Label("Videos", systemImage: "play.rectangle.on.rectangle") }
+                .tabItem { Label("Fuentes", systemImage: "play.rectangle.on.rectangle") }
             NavigationStack { DownloadsView() }
                 .badge(model.activeDownloadCount)
                 .tag(ArchiveSection.downloads)
@@ -198,7 +198,6 @@ struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     @Binding var selection: String?
     @State private var optionsID: String?
-    @State private var showAdd = false
 
     var body: some View {
         let items = model.videos()
@@ -262,7 +261,7 @@ struct LibraryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Videos")
+        .navigationTitle("Fuentes")
         .archiveChrome()
         .sheet(isPresented: Binding(get: { optionsID != nil }, set: { if !$0 { optionsID = nil } })) {
             if let optionsID {
@@ -277,16 +276,11 @@ struct LibraryView: View {
         .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search titles")
         .refreshable { model.sync(trigger: "pull") }
         .toolbar(content: libraryToolbar)
-        .sheet(isPresented: $showAdd) {
-            AddLinkSheet()
-        }
     }
 
     @ToolbarContentBuilder
     private func libraryToolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { showAdd = true } label: { Image(systemName: "plus") }
-                .accessibilityLabel("Add video")
             SortMenu(sort: $model.sort)
             Button { model.sync(trigger: "manual") } label: {
                 if model.syncing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
@@ -374,7 +368,7 @@ struct LibraryView: View {
     private var empty: some View {
         VStack(spacing: 10) {
             if model.syncing {
-                ProgressView("Checking the Videos tab")
+                ProgressView("Checking the channel")
             } else if model.snapshot.lastError != nil {
                 Text("The last sync did not finish.")
                     .foregroundStyle(Theme.muted)
@@ -382,7 +376,7 @@ struct LibraryView: View {
             } else {
                 Text(model.search.isEmpty ? "No videos yet" : "No titles match")
                     .font(.headline)
-                Text(model.search.isEmpty ? "Pull to refresh, or use + to paste a Rumble link." : "Try a shorter search.")
+                Text(model.search.isEmpty ? "Pull to refresh. Streams are listed with the videos." : "Try a shorter search.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
             }
@@ -991,6 +985,7 @@ struct DownloadsView: View {
     @State private var footprint = DiskFootprint(app: 0, downloads: 0, capacity: 0)
     @State private var query = ""
     @State private var sort: LibrarySort = .status
+    @State private var showAdd = false
 
     private var rows: [VideoRecord] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1049,6 +1044,9 @@ struct DownloadsView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search titles")
         .archiveChrome()
         .toolbar(content: downloadsToolbar)
+        .sheet(isPresented: $showAdd) {
+            AddLinkSheet()
+        }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
@@ -1070,6 +1068,8 @@ struct DownloadsView: View {
     @ToolbarContentBuilder
     private func downloadsToolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { showAdd = true } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Add video")
             SortMenu(sort: $sort)
             Button { model.pauseAll() } label: { Image(systemName: "pause.circle") }
                 .disabled(!canPauseAll)

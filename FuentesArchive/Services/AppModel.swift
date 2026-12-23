@@ -96,13 +96,28 @@ final class AppModel: ObservableObject {
         monitor.start(queue: DispatchQueue(label: "archive.network"))
         scheduleRetries()
         backfillSavedQuality()
+        backfillQueueOrder()
+    }
+
+    /// Freezes the Downloads order for rows that were already active before queuedAt existed.
+    private func backfillQueueOrder() {
+        let active: Set<DownloadStatus> = [.downloading, .queued, .paused, .waitingForWiFi, .failed]
+        let missing = snapshot.videos.values.contains { $0.queuedAt == nil && active.contains($0.status) }
+        guard missing else { return }
+        LibraryStore.shared.update { state in
+            for id in state.videos.keys {
+                guard var record = state.videos[id], record.queuedAt == nil, active.contains(record.status) else { continue }
+                record.queuedAt = record.updatedAt
+                state.videos[id] = record
+            }
+        }
     }
 
     var settings: Settings { snapshot.settings }
 
     func videos() -> [VideoRecord] {
         let ignored = Set(snapshot.ignoredIDs)
-        var items = snapshot.videos.values.filter { !ignored.contains($0.id) }
+        var items = snapshot.videos.values.filter { !ignored.contains($0.id) && FuentesFeed.shows($0) }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !query.isEmpty {
             items = items.filter {
@@ -116,6 +131,7 @@ final class AppModel: ObservableObject {
         case .failed: items = items.filter { $0.status == .failed }
         case .waiting: items = items.filter { $0.status == .waiting || $0.status == .waitingForWiFi || $0.status == .skipped }
         case .notSaved: items = items.filter { $0.status != .downloaded }
+        case .streams: items = items.filter(\.isStream)
         }
         return LibrarySort.ordered(items, sort)
     }
@@ -219,6 +235,7 @@ final class AppModel: ObservableObject {
                 record.request = nil
             }
             record.status = .queued
+            record.queuedAt = Date()
             record.updatedAt = Date()
             state.videos[id] = record
         }
@@ -249,6 +266,7 @@ final class AppModel: ObservableObject {
             record.segmentDone = 0
             record.segmentTotal = 0
             record.status = .queued
+            record.queuedAt = Date()
             record.updatedAt = Date()
             state.videos[id] = record
         }
@@ -311,7 +329,10 @@ final class AppModel: ObservableObject {
             let leftIndex = order.firstIndex(of: left.status) ?? 0
             let rightIndex = order.firstIndex(of: right.status) ?? 0
             if leftIndex != rightIndex { return leftIndex < rightIndex }
-            return left.updatedAt > right.updatedAt
+            let leftQueued = left.queuedAt ?? .distantPast
+            let rightQueued = right.queuedAt ?? .distantPast
+            if leftQueued != rightQueued { return leftQueued < rightQueued }
+            return left.id < right.id
         }
     }
 
@@ -507,6 +528,40 @@ final class AppModel: ObservableObject {
         BackgroundScheduler.scheduleAll()
         WidgetBridge.shared.refreshSnapshot(force: true)
         WidgetBridge.shared.syncActivity(force: true)
+        restoreMissingDownloads(from: payload)
+    }
+
+    /// Re-queues videos the backup recorded as downloaded when the file is not on this phone.
+    private func restoreMissingDownloads(from payload: ArchiveTransfer.Payload) {
+        let missing = payload.videos.filter { video in
+            let recorded = video.status == .downloaded || video.savedQuality != nil
+            guard recorded, video.disposition == .downloadable else { return false }
+            guard let current = snapshot.videos[video.id] else { return false }
+            if let url = current.fileURL, FileManager.default.fileExists(atPath: url.path) { return false }
+            return current.status != .downloading && current.status != .queued
+        }
+        guard !missing.isEmpty else { return }
+        let stamp = Date()
+        LibraryStore.shared.update { state in
+            for (index, video) in missing.enumerated() {
+                guard var record = state.videos[video.id] else { continue }
+                record.savedQuality = video.savedQuality ?? record.savedQuality
+                if record.id.hasPrefix("yt-") {
+                    record.request = nil
+                } else if let height = video.savedQuality?.height, height > 0 {
+                    record.request = DownloadRequest(url: "", kind: "mp4", height: height, audioOnly: video.savedQuality?.label == "Audio", container: video.savedQuality?.container ?? "mp4", bytes: 0, label: video.savedQuality?.label ?? "\(height)p")
+                } else {
+                    record.request = nil
+                }
+                record.status = .queued
+                record.errorMessage = nil
+                record.queuedAt = stamp.addingTimeInterval(Double(index) * 0.001)
+                record.updatedAt = stamp
+                state.videos[video.id] = record
+            }
+        }
+        pump()
+        log(source: "import", message: "Queued \(missing.count) missing downloads from the backup.", level: "info")
     }
 
     private static func prepared(_ video: VideoRecord) -> VideoRecord {
@@ -613,6 +668,7 @@ final class AppModel: ObservableObject {
                 automaticIDs.append(id)
             }
             queueAutomatic(automaticIDs)
+            await syncStreams(baseline: baseline, pageLimit: pageLimit)
             LibraryStore.shared.update { state in
                 if !state.baselineReady {
                     state.baselineReady = true
@@ -637,6 +693,41 @@ final class AppModel: ObservableObject {
         }
         BackgroundScheduler.scheduleAll()
         WidgetBridge.shared.refreshSnapshot(force: true)
+    }
+
+    /// Livestreams are optional. A failed streams fetch must not fail the Videos sync or the debug feed step.
+    private func syncStreams(baseline: Bool, pageLimit: Int) async {
+        var pageURL = Channel.livePage
+        var pages = 0
+        var found: [ListedVideo] = []
+        do {
+            while pages < pageLimit {
+                if Task.isCancelled { return }
+                let html = try await client.fetchListing(pageURL)
+                let page = ListingParser.parse(html: html, pageURL: pageURL)
+                if page.challenged { throw RumbleError.cloudflare }
+                if page.items.isEmpty { break }
+                found.append(contentsOf: page.items)
+                pages += 1
+                guard let next = page.nextURL else { break }
+                pageURL = next
+            }
+        } catch {
+            log(source: "streams", message: "Streams were not updated. \(error.localizedDescription)", level: "info")
+            DebugLog.event("streams skipped \(error.localizedDescription)")
+            return
+        }
+        let ignored = Set(snapshot.ignoredIDs)
+        let known = Set(snapshot.knownIDs)
+        var fresh: [String] = []
+        for item in found where !ignored.contains(item.id) {
+            let existed = known.contains(item.id) || snapshot.videos[item.id] != nil
+            upsert(item)
+            if !baseline, !existed, item.disposition == .downloadable {
+                fresh.append(item.id)
+            }
+        }
+        queueAutomatic(fresh)
     }
 
     private func upsert(_ item: ListedVideo) {
@@ -674,6 +765,7 @@ final class AppModel: ObservableObject {
             record.duration = item.duration ?? record.duration
             record.views = item.views ?? record.views
             record.channelName = item.channel ?? record.channelName
+            if item.isStream { record.isStream = true }
             if !record.manuallyAdded {
                 record.disposition = item.disposition
                 if record.status == .catalogued || record.status == .waiting || record.status == .skipped {
@@ -801,10 +893,29 @@ final class AppModel: ObservableObject {
         }
         record.status = .downloading
         DownloadManager.shared.allowStart(id)
-        let cap = snapshot.settings.quality.capHeight
-        let request = record.request
+        let savedCap = record.savedQuality?.height
+        let requestCap = (record.request?.url.isEmpty == true && (record.request?.height ?? 0) > 0) ? record.request?.height : nil
+        let cap = requestCap ?? savedCap ?? snapshot.settings.quality.capHeight
         Task {
             do {
+                var request = record.request
+                if id.hasPrefix("yt-"), request?.url.isEmpty != false {
+                    let resolved = try await YouTubeArchive.resolve(raw: record.watchURL, capHeight: cap)
+                    request = DownloadRequest(
+                        url: resolved.streamURL.absoluteString,
+                        kind: "mp4",
+                        height: resolved.height,
+                        audioOnly: false,
+                        container: "mp4",
+                        bytes: 0,
+                        label: resolved.height > 0 ? "\(resolved.height)p" : "Video"
+                    )
+                    LibraryStore.shared.update { state in
+                        LibraryEdit.update(&state.videos, id) { item in
+                            item.request = request
+                        }
+                    }
+                }
                 let variant: Variant
                 let audioOnly: Bool
                 let container: String
@@ -1299,6 +1410,7 @@ final class AppModel: ObservableObject {
                 )
                 record.qualityLabel = label
                 record.status = .queued
+                record.queuedAt = Date()
                 record.errorMessage = nil
                 record.updatedAt = Date()
                 state.videos[libraryID] = record
@@ -1367,11 +1479,12 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 }
 
 enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all, downloading, saved, failed, waiting, notSaved
+    case all, streams, downloading, saved, failed, waiting, notSaved
     var id: String { rawValue }
     var label: String {
         switch self {
         case .all: return "All"
+        case .streams: return "Streams"
         case .downloading: return "Active"
         case .saved: return "Saved"
         case .failed: return "Failed"

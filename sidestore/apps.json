@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.12",
+          "buildVersion": "23",
+          "date": "2026-12-23T22:40:00Z",
+          "localizedDescription": "The first tab is Fuentes and lists channel videos and streams. Downloads stay in a stable order, the add-link button is on Downloads, Player can show a grid, and importing a backup re-downloads missing files.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.12-23/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.11",
           "buildVersion": "22",
           "date": "2026-12-10T00:55:00Z",

@@ -7,6 +7,7 @@ struct PlayerTab: View {
     @State private var sort: LibrarySort = .newest
     @State private var selected: VideoRecord?
     @State private var shareURL: URL?
+    @AppStorage("playerGrid") private var grid = false
 
     private var rows: [VideoRecord] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,14 +18,37 @@ struct PlayerTab: View {
     }
 
     var body: some View {
+        Group {
+            if grid {
+                gridBody
+            } else {
+                listBody
+            }
+        }
+        .navigationTitle("Player")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search titles")
+        .archiveChrome()
+        .toolbar(content: playerToolbar)
+        .fullScreenCover(item: $selected) { video in
+            ArchivePlayer(video: video)
+        }
+        .onChange(of: model.pendingPlayID) { _, id in
+            guard let id, let video = model.video(id) else { return }
+            selected = video
+            model.pendingPlayID = nil
+        }
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL {
+                ShareSheet(url: shareURL)
+            }
+        }
+    }
+
+    private var listBody: some View {
         List {
             if rows.isEmpty {
-                ContentUnavailableView(
-                    "Nothing to play yet",
-                    systemImage: "headphones",
-                    description: Text("Finished downloads show up here. Queued, partial, and failed items stay on the Downloads tab.")
-                )
-                .listRowBackground(Color.clear)
+                emptyPlayer
+                    .listRowBackground(Color.clear)
             } else {
                 ForEach(rows) { video in
                     PlayerRow(video: video) { selected = video }
@@ -47,29 +71,79 @@ struct PlayerTab: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle("Player")
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search titles")
-        .archiveChrome()
-        .toolbar(content: playerToolbar)
-        .fullScreenCover(item: $selected) { video in
-            ArchivePlayer(video: video)
-        }
-        .onChange(of: model.pendingPlayID) { _, id in
-            guard let id, let video = model.video(id) else { return }
-            selected = video
-            model.pendingPlayID = nil
-        }
-        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
-            if let shareURL {
-                ShareSheet(url: shareURL)
+    }
+
+    private var gridBody: some View {
+        ScrollView {
+            if rows.isEmpty {
+                emptyPlayer
+                    .padding(.top, 48)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 16) {
+                    ForEach(rows) { video in
+                        Button { selected = video } label: {
+                            PlayerGridCell(video: video)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { completedMenu(video, model: model) }
+                    }
+                }
+                .padding(16)
             }
         }
+        .background(Theme.background)
+    }
+
+    private var emptyPlayer: some View {
+        ContentUnavailableView(
+            "Nothing to play yet",
+            systemImage: "headphones",
+            description: Text("Finished downloads show up here. Queued, partial, and failed items stay on the Downloads tab.")
+        )
     }
 
     @ToolbarContentBuilder
     private func playerToolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { grid.toggle() } label: {
+                Image(systemName: grid ? "list.bullet" : "square.grid.2x2")
+            }
+            .accessibilityLabel(grid ? "List view" : "Grid view")
             SortMenu(sort: $sort)
+        }
+    }
+}
+
+struct PlayerGridCell: View {
+    @EnvironmentObject private var model: AppModel
+    let video: VideoRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottomTrailing) {
+                AsyncImage(url: video.thumbnailURL.flatMap(URL.init(string:))) { phase in
+                    switch phase {
+                    case .success(let image): image.resizable().scaledToFill()
+                    default: Theme.line
+                    }
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                if video.watched && model.settings.showsCompleted(on: .player) {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.gold)
+                        .padding(6)
+                        .accessibilityLabel("Completed")
+                }
+            }
+            Text(video.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
         }
     }
 }
