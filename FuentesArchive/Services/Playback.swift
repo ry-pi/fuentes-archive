@@ -561,3 +561,51 @@ final class PlayingItem: ObservableObject {
         _ = await MediaCheck.load(url: url, requireAudio: audioOnly)
     }
 }
+
+/// Keeps the current player alive after the full-screen player is dismissed for background audio.
+@MainActor
+final class PlaybackCenter: ObservableObject {
+    static let shared = PlaybackCenter()
+
+    @Published private(set) var videoID: String?
+    @Published private(set) var backgrounded = false
+    @Published var playerPresented = false
+    private(set) var engine: PlayingItem?
+
+    func adopt(_ video: VideoRecord) -> PlayingItem {
+        if videoID == video.id, let engine { return engine }
+        engine?.stop()
+        let url = video.fileURL ?? URL(fileURLWithPath: "/dev/null")
+        let created = PlayingItem(
+            url: url,
+            title: video.title,
+            audioOnly: video.isAudio,
+            resume: video.playbackSeconds,
+            artworkURL: video.thumbnailURL
+        )
+        engine = created
+        videoID = video.id
+        backgrounded = false
+        return created
+    }
+
+    func showPlayer() {
+        backgrounded = false
+        playerPresented = true
+    }
+
+    func leavePlaying() {
+        backgrounded = videoID != nil
+        playerPresented = false
+        engine?.interfaceVisible = false
+        engine?.applyBackgroundPolicy(true)
+    }
+
+    func stopAndClear() {
+        engine?.stop()
+        engine = nil
+        videoID = nil
+        backgrounded = false
+        playerPresented = false
+    }
+}

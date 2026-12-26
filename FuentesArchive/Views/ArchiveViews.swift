@@ -186,12 +186,38 @@ struct RootView: View {
         .toolbarBackground(Theme.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .id(model.settings.appearance)
+        .overlay(alignment: .topLeading) {
+            BackgroundPlaybackButton()
+        }
     }
 
     private var library: some View {
         LibraryView(selection: $selection)
     }
+}
 
+struct BackgroundPlaybackButton: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var playback = PlaybackCenter.shared
+
+    var body: some View {
+        if playback.backgrounded, !playback.playerPresented, let id = playback.videoID {
+            Button {
+                model.section = .player
+                model.pendingPlayID = id
+            } label: {
+                Image(systemName: "play.fill")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .background(Theme.gold)
+                    .clipShape(Circle())
+            }
+            .padding(.top, 6)
+            .padding(.leading, 12)
+            .accessibilityLabel("Return to the playing video")
+        }
+    }
 }
 
 struct LibraryView: View {
@@ -616,7 +642,8 @@ struct AutoDownloadSettings: View {
             Section {
                 Toggle("Save a copy to Photos", isOn: binding(\.saveToPhotos))
                 Button("Download newest 5") { model.downloadNewest(5) }
-                Toggle("Auto-download new videos", isOn: binding(\.autoDownload))
+                Toggle("Auto-download videos", isOn: binding(\.autoDownloadVideos))
+                Toggle("Auto-download streams", isOn: binding(\.autoDownloadStreams))
                 Picker("Check every", selection: binding(\.checkIntervalMinutes)) {
                     Text("15 minutes").tag(15)
                     Text("30 minutes").tag(30)

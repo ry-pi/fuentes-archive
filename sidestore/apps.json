@@ -19,6 +19,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.10.13",
+          "buildVersion": "24",
+          "date": "2026-12-26T15:55:00Z",
+          "localizedDescription": "Leave the player without stopping audio, and jump back from a button in the top-left. Auto-download starts off, with separate Videos and Streams switches. Fuentes filters are All, Videos, Streams, Saved, Unsaved, and Failed. The Player grid shows the same details as the list.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.13-24/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.10.12",
           "buildVersion": "23",
           "date": "2026-12-23T22:40:00Z",

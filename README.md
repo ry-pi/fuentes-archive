@@ -4,7 +4,7 @@ iOS app that saves public uploads from the Nicholas J. Fuentes Rumble Videos tab
 
 | | |
 | --- | --- |
-| Version in this tree | 1.10.12 (23) |
+| Version in this tree | 1.10.13 (24) |
 | Bundle id | `com.local.fuentesarchive` |
 | Widget | `com.local.fuentesarchive.widgets` |
 | Channel | https://rumble.com/c/nickjfuentes/videos |

@@ -293,7 +293,10 @@ enum Appearance: String, Codable, CaseIterable, Identifiable {
 }
 
 struct Settings: Codable, Equatable {
-    var autoDownload: Bool = true
+    var autoDownload: Bool = false
+    /// Off unless the user turns it on. Missing keys stay off, including on upgrade.
+    var autoDownloadVideos: Bool = false
+    var autoDownloadStreams: Bool = false
     var wifiOnly: Bool = true
     var quality: Quality = .p720
     var saveToPhotos: Bool = false
@@ -326,7 +329,7 @@ struct Settings: Codable, Equatable {
     var completedOnPlayer: Bool = true
 
     enum CodingKeys: String, CodingKey {
-        case autoDownload, wifiOnly, quality, saveToPhotos, notify, maxPages, backfillCount, dismissedIntro, verboseLog
+        case autoDownload, autoDownloadVideos, autoDownloadStreams, wifiOnly, quality, saveToPhotos, notify, maxPages, backfillCount, dismissedIntro, verboseLog
         case checkIntervalMinutes, autoAudioOnly, autoNewerThan, autoNewestCount, maxConcurrent
         case deleteWatched, deleteAfterDays, storageCapGB, notifyOnNew
         case backgroundAudio, autoPictureInPicture, skipSeconds, pauseOnDisconnect
@@ -347,7 +350,9 @@ struct Settings: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        autoDownload = try container.decodeIfPresent(Bool.self, forKey: .autoDownload) ?? true
+        autoDownload = try container.decodeIfPresent(Bool.self, forKey: .autoDownload) ?? false
+        autoDownloadVideos = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadVideos) ?? false
+        autoDownloadStreams = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadStreams) ?? false
         wifiOnly = try container.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
         quality = try container.decodeIfPresent(Quality.self, forKey: .quality) ?? .p720
         saveToPhotos = try container.decodeIfPresent(Bool.self, forKey: .saveToPhotos) ?? false
@@ -388,6 +393,8 @@ struct Settings: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(autoDownload, forKey: .autoDownload)
+        try container.encode(autoDownloadVideos, forKey: .autoDownloadVideos)
+        try container.encode(autoDownloadStreams, forKey: .autoDownloadStreams)
         try container.encode(wifiOnly, forKey: .wifiOnly)
         try container.encode(quality, forKey: .quality)
         try container.encode(saveToPhotos, forKey: .saveToPhotos)

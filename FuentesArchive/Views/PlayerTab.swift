@@ -32,6 +32,9 @@ struct PlayerTab: View {
         .fullScreenCover(item: $selected) { video in
             ArchivePlayer(video: video)
         }
+        .onChange(of: selected?.id) { _, id in
+            PlaybackCenter.shared.playerPresented = id != nil
+        }
         .onChange(of: model.pendingPlayID) { _, id in
             guard let id, let video = model.video(id) else { return }
             selected = video
@@ -131,19 +134,32 @@ struct PlayerGridCell: View {
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                if video.watched && model.settings.showsCompleted(on: .player) {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
+                HStack(spacing: 6) {
+                    Text(video.isAudio ? "Audio" : "Video")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Theme.gold.opacity(0.18))
                         .foregroundStyle(Theme.gold)
-                        .padding(6)
-                        .accessibilityLabel("Completed")
+                        .clipShape(Capsule())
+                    if video.watched && model.settings.showsCompleted(on: .player) {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.gold)
+                            .accessibilityLabel("Completed")
+                    }
                 }
+                .padding(6)
             }
             Text(video.title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+            Text(playerMeta(video))
+                .font(.caption)
+                .foregroundStyle(Theme.muted)
+                .lineLimit(3)
         }
     }
 }
@@ -240,7 +256,7 @@ struct PlayerRow: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                     HStack(spacing: 6) {
-                        Text(meta)
+                        Text(playerMeta(video))
                             .font(.caption)
                             .foregroundStyle(Theme.muted)
                             .lineLimit(2)
@@ -265,16 +281,19 @@ struct PlayerRow: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private var meta: String {
-        var parts = [Format.relative(video.published), Format.clock(video.duration)]
-        if let url = video.fileURL, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-            parts.append(Format.bytes(Int64(size)))
-        }
-        if video.manuallyAdded { parts.append("Added") }
-        if video.playbackSeconds > 3 { parts.append("Resume \(Format.clock(video.playbackSeconds))") }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+func playerMeta(_ video: VideoRecord) -> String {
+    var parts = [Format.relative(video.published), Format.clock(video.duration)]
+    if let quality = QualityLabel.display(video.qualityLabel) ?? video.savedQuality?.label {
+        parts.append(quality)
     }
+    if let url = video.fileURL, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+        parts.append(Format.bytes(Int64(size)))
+    }
+    if video.manuallyAdded { parts.append("Added") }
+    if video.playbackSeconds > 3 { parts.append("Resume \(Format.clock(video.playbackSeconds))") }
+    return parts.filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
 struct ArchivePlayer: View {
@@ -286,8 +305,7 @@ struct ArchivePlayer: View {
 
     init(video: VideoRecord) {
         self.video = video
-        let url = video.fileURL ?? URL(fileURLWithPath: "/dev/null")
-        _engine = StateObject(wrappedValue: PlayingItem(url: url, title: video.title, audioOnly: video.isAudio, resume: video.playbackSeconds, artworkURL: video.thumbnailURL))
+        _engine = StateObject(wrappedValue: PlaybackCenter.shared.adopt(video))
     }
 
     private var current: VideoRecord { model.video(video.id) ?? video }
@@ -304,6 +322,7 @@ struct ArchivePlayer: View {
         }
         .preferredColorScheme(Theme.appearance.colorScheme)
         .onAppear {
+            PlaybackCenter.shared.showPlayer()
             engine.interfaceVisible = true
             guard video.fileURL != nil else { return }
             engine.onPosition = { seconds, duration, finished in
@@ -336,8 +355,9 @@ struct ArchivePlayer: View {
         }
         .onDisappear {
             engine.interfaceVisible = false
+            if PlaybackCenter.shared.backgrounded { return }
             if scenePhase == .active, !engine.pip.active {
-                engine.stop()
+                PlaybackCenter.shared.stopAndClear()
             }
         }
     }
@@ -364,6 +384,7 @@ struct ArchivePlayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.black)
                 HStack {
+                    backgroundButton
                     PiPButton(pip: engine.pip)
                     Spacer()
                     closeButton
@@ -423,6 +444,7 @@ struct ArchivePlayer: View {
     private var audioBody: some View {
         VStack(spacing: 22) {
             HStack {
+                backgroundButton
                 closeButton
                 Spacer()
                 Button(speedText(engine.speed)) { engine.cycleSpeed() }
@@ -486,9 +508,23 @@ struct ArchivePlayer: View {
         .background(Theme.background)
     }
 
+    private var backgroundButton: some View {
+        Button {
+            PlaybackCenter.shared.leavePlaying()
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.down")
+                .padding(10)
+                .background(.black.opacity(0.55))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Keep playing in the background")
+    }
+
     private var closeButton: some View {
         Button {
-            engine.stop()
+            PlaybackCenter.shared.stopAndClear()
             dismiss()
         } label: {
             Image(systemName: "xmark")

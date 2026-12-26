@@ -126,12 +126,11 @@ final class AppModel: ObservableObject {
         }
         switch filter {
         case .all: break
-        case .downloading: items = items.filter { $0.status == .downloading || $0.status == .queued }
-        case .saved: items = items.filter { $0.status == .downloaded }
-        case .failed: items = items.filter { $0.status == .failed }
-        case .waiting: items = items.filter { $0.status == .waiting || $0.status == .waitingForWiFi || $0.status == .skipped }
-        case .notSaved: items = items.filter { $0.status != .downloaded }
+        case .videos: items = items.filter { !$0.isStream }
         case .streams: items = items.filter(\.isStream)
+        case .saved: items = items.filter { $0.status == .downloaded }
+        case .unsaved: items = items.filter { $0.status != .downloaded }
+        case .failed: items = items.filter { $0.status == .failed }
         }
         return LibrarySort.ordered(items, sort)
     }
@@ -648,7 +647,7 @@ final class AppModel: ObservableObject {
                 pages: pages.map { $0.map { SyncVideo(id: $0.id, disposition: $0.disposition) } },
                 known: known,
                 baseline: baseline,
-                autoOn: snapshot.settings.autoDownload,
+                autoOn: snapshot.settings.autoDownloadVideos,
                 maxPages: pageLimit
             )
             let ignored = Set(snapshot.ignoredIDs)
@@ -659,7 +658,7 @@ final class AppModel: ObservableObject {
                 if item.disposition == .downloadable, let date = AutoQueue.parse(item.published ?? "") {
                     maxPublished = max(maxPublished ?? date, date)
                 }
-                if previous?.status == .waiting, item.disposition == .downloadable, !baseline, snapshot.settings.autoDownload,
+                if previous?.status == .waiting, item.disposition == .downloadable, !baseline, snapshot.settings.autoDownloadVideos,
                    !decision.queue.contains(item.id) {
                     automaticIDs.append(item.id)
                 }
@@ -799,9 +798,11 @@ final class AppModel: ObservableObject {
     }
 
     private func queueAutomatic(_ ids: [String]) {
-        guard snapshot.settings.autoDownload else { return }
         var seen = Set<String>()
-        let unique = ids.filter { seen.insert($0).inserted }
+        let unique = ids.filter { id in
+            guard seen.insert(id).inserted, let record = snapshot.videos[id] else { return false }
+            return record.isStream ? snapshot.settings.autoDownloadStreams : snapshot.settings.autoDownloadVideos
+        }
         let chosen = AutoPolicy.choose(
             unique.map { AutoPolicy.Candidate(id: $0, published: snapshot.videos[$0]?.published) },
             newerThan: snapshot.settings.autoNewerThan,
@@ -1479,17 +1480,16 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 }
 
 enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all, streams, downloading, saved, failed, waiting, notSaved
+    case all, videos, streams, saved, unsaved, failed
     var id: String { rawValue }
     var label: String {
         switch self {
         case .all: return "All"
+        case .videos: return "Videos"
         case .streams: return "Streams"
-        case .downloading: return "Active"
         case .saved: return "Saved"
+        case .unsaved: return "Unsaved"
         case .failed: return "Failed"
-        case .waiting: return "Waiting"
-        case .notSaved: return "Not saved"
         }
     }
 }
