@@ -117,6 +117,11 @@ struct AppGroupReport: Equatable {
             lines.append("Widget profile groups: \(widgetProfiles)")
             lines.append("Widget bundle: \(widgetPulse.bundleID)")
             lines.append("Widget heartbeat: \(AppGroup.pulseStamp(widgetPulse.writtenAt))")
+            if let chosen, !widgetPulse.chosen.isEmpty, chosen == widgetPulse.chosen {
+                lines.append("App and widget resolved the same group.")
+            } else {
+                lines.append("App and widget resolved different groups.")
+            }
         } else {
             lines.append("Widget group: no heartbeat yet")
         }
@@ -593,10 +598,23 @@ enum SnapshotStore {
         return decode(data) ?? .empty
     }
 
+    private static var lastSavedPayload: Data?
+
     static func save(_ snapshot: ArchiveSnapshot) {
         let report = AppGroup.inspect(force: true)
         let identifiers = report.workingIDs.isEmpty ? [report.chosen].compactMap { $0 } : report.workingIDs
         let data = encoded(snapshot)
+        var comparable = snapshot
+        comparable.updatedAt = .distantPast
+        let payload = encoded(comparable)
+        if payload == lastSavedPayload, !identifiers.isEmpty {
+            let alreadyThere = identifiers.allSatisfy { identifier in
+                guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) else { return false }
+                return FileManager.default.fileExists(atPath: root.appendingPathComponent(fileName).path)
+            }
+            if alreadyThere { return }
+        }
+        lastSavedPayload = payload
         for identifier in identifiers {
             if let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
                 try? write(snapshot, to: root)
@@ -611,14 +629,20 @@ enum SnapshotStore {
 
     static func loadRead(bundle: Bundle = .main) -> SnapshotRead {
         let report = AppGroup.inspect(bundle: bundle)
-        if let root = report.containerURL {
-            let snapshot = read(from: root)
-            if snapshot.updatedAt != .distantPast { return SnapshotRead(snapshot: snapshot, available: true) }
+        let identifiers = report.workingIDs.isEmpty ? [report.chosen].compactMap { $0 } : report.workingIDs
+        var best = ArchiveSnapshot.empty
+        for identifier in identifiers {
+            if let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                let snapshot = read(from: root)
+                if snapshot.updatedAt > best.updatedAt { best = snapshot }
+            }
+            if let data = UserDefaults(suiteName: identifier)?.data(forKey: defaultsKey),
+               let snapshot = decode(data), snapshot.updatedAt > best.updatedAt {
+                best = snapshot
+            }
         }
-        if let identifier = report.defaultsIdentifier ?? report.chosen,
-           let data = UserDefaults(suiteName: identifier)?.data(forKey: defaultsKey),
-           let snapshot = decode(data), snapshot.updatedAt != .distantPast {
-            return SnapshotRead(snapshot: snapshot, available: true)
+        if best.updatedAt != .distantPast {
+            return SnapshotRead(snapshot: best, available: true)
         }
         return SnapshotRead(snapshot: .empty, available: report.containerURL != nil)
     }

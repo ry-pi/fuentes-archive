@@ -598,7 +598,14 @@ final class PlaybackCenter: ObservableObject {
         backgrounded = videoID != nil
         playerPresented = false
         engine?.interfaceVisible = false
-        engine?.applyBackgroundPolicy(true)
+        engine?.applyBackgroundPolicy(AppModel.shared.settings.backgroundAudio)
+    }
+
+    var isPlaying: Bool { engine?.playing == true }
+
+    func pausePlayback() {
+        guard let engine, engine.playing else { return }
+        engine.toggle()
     }
 
     func stopAndClear() {

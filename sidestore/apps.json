@@ -12,12 +12,21 @@
       "name": "Fuentes Archive",
       "bundleIdentifier": "com.local.fuentesarchive",
       "developerName": "Fuentes Archive",
-      "subtitle": "New videos from the Rumble Videos tab",
-      "localizedDescription": "Watches https://rumble.com/c/nickjfuentes/videos and saves new public uploads into the Files app. Shorts, livestreams, and the All tab are not downloaded. No App Store account and no paid signing entitlements.",
+      "subtitle": "Videos and streams from the Rumble channel",
+      "localizedDescription": "Watches the Nicholas J. Fuentes Rumble Videos and livestreams tabs and saves public uploads into the Files app. Auto-download starts off. Shorts and the All tab are not downloaded. No App Store account and no paid signing entitlements.",
       "iconURL": "https://raw.githubusercontent.com/ry-pi/fuentes-archive/source/icon-1024.png",
       "tintColor": "DB2933",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "1.10.14",
+          "buildVersion": "25",
+          "date": "2026-12-30T01:20:00Z",
+          "localizedDescription": "The IPA is ad-hoc signed so SideStore can register the app group for the app and the widget. Auto-download backfill, YouTube resume, import, and the background player button are fixed.",
+          "downloadURL": "https://github.com/ry-pi/fuentes-archive/releases/download/v1.10.14-25/FuentesArchive-unsigned.ipa",
+          "size": 2500000,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.10.13",
           "buildVersion": "24",

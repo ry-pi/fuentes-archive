@@ -322,6 +322,12 @@ final class AppModel: ObservableObject {
         if shouldDelete { deleteFile(id) }
     }
 
+    func queuePosition(_ id: String) -> Int? {
+        let queued = downloadRows().filter { $0.status == .queued }
+        guard let index = queued.firstIndex(where: { $0.id == id }) else { return nil }
+        return index + 1
+    }
+
     func downloadRows() -> [VideoRecord] {
         let order: [DownloadStatus] = [.downloading, .queued, .paused, .waitingForWiFi, .failed, .downloaded]
         return snapshot.videos.values.filter { order.contains($0.status) }.sorted { left, right in
@@ -433,7 +439,12 @@ final class AppModel: ObservableObject {
     func downloadNewest(_ count: Int, automatic: Bool = false) {
         let ignored = Set(snapshot.ignoredIDs)
         var records = snapshot.videos.values.filter {
-            !ignored.contains($0.id) && $0.disposition == .downloadable && $0.status != .downloaded && $0.status != .downloading
+            !ignored.contains($0.id) && $0.disposition == .downloadable && $0.status != .downloaded && $0.status != .downloading && FuentesFeed.shows($0)
+        }
+        if automatic {
+            records = records.filter { record in
+                record.isStream ? snapshot.settings.autoDownloadStreams : snapshot.settings.autoDownloadVideos
+            }
         }
         if automatic, let cutoff = snapshot.settings.autoNewerThan {
             records = records.filter { ($0.published ?? .distantPast) >= cutoff }
@@ -513,10 +524,12 @@ final class AppModel: ObservableObject {
                 }
                 for video in payload.videos {
                     if var existing = state.videos[video.id] {
+                        existing = Self.prepared(existing)
                         existing.playbackSeconds = max(existing.playbackSeconds, video.playbackSeconds)
                         existing.watched = existing.watched || video.watched
                         existing.title = video.title
                         existing.published = video.published ?? existing.published
+                        if existing.savedQuality == nil { existing.savedQuality = video.savedQuality }
                         state.videos[video.id] = existing
                     } else {
                         state.videos[video.id] = Self.prepared(video)
@@ -528,6 +541,20 @@ final class AppModel: ObservableObject {
         WidgetBridge.shared.refreshSnapshot(force: true)
         WidgetBridge.shared.syncActivity(force: true)
         restoreMissingDownloads(from: payload)
+    }
+
+    func missingRedownloadCount(_ payload: ArchiveTransfer.Payload, replace: Bool) -> Int {
+        payload.videos.filter { video in
+            let recorded = video.status == .downloaded || video.savedQuality != nil
+            guard recorded, video.disposition == .downloadable else { return false }
+            if !replace, let current = snapshot.videos[video.id], let url = current.fileURL, FileManager.default.fileExists(atPath: url.path) {
+                return false
+            }
+            if replace, let path = video.relativePath, FileManager.default.fileExists(atPath: LibraryStore.shared.fileURL(relativePath: path).path) {
+                return false
+            }
+            return true
+        }.count
     }
 
     /// Re-queues videos the backup recorded as downloaded when the file is not on this phone.
@@ -667,7 +694,8 @@ final class AppModel: ObservableObject {
                 automaticIDs.append(id)
             }
             queueAutomatic(automaticIDs)
-            await syncStreams(baseline: baseline, pageLimit: pageLimit)
+            let videoIDs = Set(pages.flatMap { $0.map(\.id) })
+            await syncStreams(baseline: baseline, pageLimit: pageLimit, videoIDs: videoIDs)
             LibraryStore.shared.update { state in
                 if !state.baselineReady {
                     state.baselineReady = true
@@ -678,7 +706,8 @@ final class AppModel: ObservableObject {
                 state.lastSync = Date()
                 state.lastError = nil
             }
-            if baseline, snapshot.settings.backfillCount > 0 {
+            if baseline, snapshot.settings.backfillCount > 0,
+               snapshot.settings.autoDownloadVideos || snapshot.settings.autoDownloadStreams {
                 downloadNewest(snapshot.settings.backfillCount, automatic: true)
             }
             enforceRetention()
@@ -695,7 +724,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Livestreams are optional. A failed streams fetch must not fail the Videos sync or the debug feed step.
-    private func syncStreams(baseline: Bool, pageLimit: Int) async {
+    private func syncStreams(baseline: Bool, pageLimit: Int, videoIDs: Set<String>) async {
         var pageURL = Channel.livePage
         var pages = 0
         var found: [ListedVideo] = []
@@ -719,7 +748,8 @@ final class AppModel: ObservableObject {
         let ignored = Set(snapshot.ignoredIDs)
         let known = Set(snapshot.knownIDs)
         var fresh: [String] = []
-        for item in found where !ignored.contains(item.id) {
+        for var item in found where !ignored.contains(item.id) {
+            if videoIDs.contains(item.id) { item.isStream = false }
             let existed = known.contains(item.id) || snapshot.videos[item.id] != nil
             upsert(item)
             if !baseline, !existed, item.disposition == .downloadable {
@@ -764,7 +794,7 @@ final class AppModel: ObservableObject {
             record.duration = item.duration ?? record.duration
             record.views = item.views ?? record.views
             record.channelName = item.channel ?? record.channelName
-            if item.isStream { record.isStream = true }
+            record.isStream = item.isStream
             if !record.manuallyAdded {
                 record.disposition = item.disposition
                 if record.status == .catalogued || record.status == .waiting || record.status == .skipped {
@@ -862,7 +892,12 @@ final class AppModel: ObservableObject {
         let allow = !snapshot.settings.wifiOnly || onWiFi
         let candidates = snapshot.videos.values.filter {
             ($0.status == .waitingForWiFi && allow) || $0.status == .queued
-        }.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        }.sorted { left, right in
+            let leftQueued = left.queuedAt ?? .distantPast
+            let rightQueued = right.queuedAt ?? .distantPast
+            if leftQueued != rightQueued { return leftQueued < rightQueued }
+            return left.id < right.id
+        }
         for record in candidates {
             let active = snapshot.videos.values.filter { $0.status == .downloading }.count
             let limit = min(4, max(1, snapshot.settings.maxConcurrent))
@@ -900,7 +935,12 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 var request = record.request
-                if id.hasPrefix("yt-"), request?.url.isEmpty != false {
+                if id.hasPrefix("yt-") {
+                    LibraryStore.shared.update { state in
+                        LibraryEdit.update(&state.videos, id) { item in
+                            item.errorMessage = "Refreshing link"
+                        }
+                    }
                     let resolved = try await YouTubeArchive.resolve(raw: record.watchURL, capHeight: cap)
                     request = DownloadRequest(
                         url: resolved.streamURL.absoluteString,
@@ -938,6 +978,11 @@ final class AppModel: ObservableObject {
                     variant = try await client.resolve(watch: watch, capHeight: cap)
                     audioOnly = false
                     container = "mp4"
+                }
+                LibraryStore.shared.update { state in
+                    LibraryEdit.update(&state.videos, id) { item in
+                        if item.errorMessage == "Refreshing link" { item.errorMessage = nil }
+                    }
                 }
                 guard self.snapshot.videos[id]?.status != .paused else { return }
                 DebugLog.event("chosen \(id) \(variant.kind) \(variant.height)p bytes=\(variant.size) direct=\(DownloadOffers.isDirectFile(variant.url))")

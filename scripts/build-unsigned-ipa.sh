@@ -35,6 +35,16 @@ if [[ -z "$APP" || ! -d "$APP" ]]; then
   exit 1
 fi
 
+# SideStore reads Mach-O entitlements. An unsigned binary has none, so the
+# app-group key never reaches the profile. Ad-hoc sign both bundles.
+APPEX_BUNDLE="$APP/PlugIns/FuentesArchiveWidgets.appex"
+if [[ ! -d "$APPEX_BUNDLE" ]]; then
+  echo "The widget extension is missing from $APP" >&2
+  exit 1
+fi
+codesign --force --sign - --entitlements "$ROOT/FuentesArchiveWidgets/FuentesArchiveWidgets.entitlements" --timestamp=none "$APPEX_BUNDLE"
+codesign --force --sign - --entitlements "$ROOT/FuentesArchive/FuentesArchive.entitlements" --timestamp=none "$APP"
+
 STAGE="$ROOT/build/Payload"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"

@@ -201,7 +201,7 @@ struct BackgroundPlaybackButton: View {
     @ObservedObject private var playback = PlaybackCenter.shared
 
     var body: some View {
-        if playback.backgrounded, !playback.playerPresented, let id = playback.videoID {
+        if playback.backgrounded, !playback.playerPresented, playback.isPlaying, let id = playback.videoID, model.video(id) != nil {
             Button {
                 model.section = .player
                 model.pendingPlayID = id
@@ -212,6 +212,10 @@ struct BackgroundPlaybackButton: View {
                     .padding(10)
                     .background(Theme.gold)
                     .clipShape(Circle())
+            }
+            .contextMenu {
+                Button("Pause") { playback.pausePlayback() }
+                Button("Stop", role: .destructive) { playback.stopAndClear() }
             }
             .padding(.top, 6)
             .padding(.leading, 12)
@@ -1340,6 +1344,10 @@ struct DownloadRow: View {
 
     private var statusLine: String {
         var parts = [video.status.label]
+        if video.errorMessage == "Refreshing link" { parts.append("Refreshing link") }
+        if video.status == .queued, let place = model.queuePosition(video.id) {
+            parts.append("#\(place) in queue")
+        }
         if video.status == .downloaded, let label = QualityLabel.display(video.qualityLabel) { parts.append(label) }
         if video.status == .downloading {
             let speed = Format.rate(video.bytesPerSecond)

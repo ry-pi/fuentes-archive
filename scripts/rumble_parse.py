@@ -260,11 +260,13 @@ def _disposition(item: dict) -> str:
     return DOWNLOADABLE
 
 
-def _from_json_item(item: dict) -> Optional[ListedVideo]:
+def _from_json_item(item: dict, streams: bool = False) -> Optional[ListedVideo]:
     if not isinstance(item, dict):
         return None
     disposition = _disposition(item)
-    if disposition in {SHORT, LIVE, IGNORED}:
+    if disposition in {SHORT, IGNORED}:
+        return None
+    if disposition == LIVE and not streams:
         return None
     watch = strip_tracking(str(item.get("url") or ""))
     if watch.startswith("/"):
@@ -376,11 +378,12 @@ def parse_listing(html: str, page_url: str = VIDEOS_PAGE) -> ListingPage:
         merged[key] = item
         order.append(key)
 
+    streams = "/livestreams" in page_url
     payloads = _json_listings(html)
     if payloads:
         for payload in payloads:
             for raw in payload.get("items") or []:
-                add(_from_json_item(raw))
+                add(_from_json_item(raw, streams=streams))
     else:
         for tag in _thumbnail_tags(html):
             add(_from_thumbnail(tag))

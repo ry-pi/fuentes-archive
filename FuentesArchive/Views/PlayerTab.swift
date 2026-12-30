@@ -36,7 +36,12 @@ struct PlayerTab: View {
             PlaybackCenter.shared.playerPresented = id != nil
         }
         .onChange(of: model.pendingPlayID) { _, id in
-            guard let id, let video = model.video(id) else { return }
+            guard let id else { return }
+            guard let video = model.video(id) else {
+                model.pendingPlayID = nil
+                PlaybackCenter.shared.stopAndClear()
+                return
+            }
             selected = video
             model.pendingPlayID = nil
         }
@@ -331,7 +336,7 @@ struct ArchivePlayer: View {
             engine.pip.onStop = { [weak engine] in
                 guard let engine else { return }
                 if !engine.interfaceVisible {
-                    engine.stop()
+                    PlaybackCenter.shared.stopAndClear()
                 }
             }
             engine.pip.onRestore = { [weak engine] in

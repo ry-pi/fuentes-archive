@@ -57,7 +57,10 @@ jobs:
         run: |
           set -euo pipefail
           xcrun simctl list devices available
-          ID="$(xcrun simctl list devices available | grep -E 'iPhone' | head -n 1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          ID="$(python3 -c 'import json,subprocess; data=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]));
+ids=[d["udid"] for ds in data.get("devices",{}).values() for d in ds if d.get("isAvailable") and "iPhone" in d.get("name","")];
+print(ids[0] if ids else "");
+raise SystemExit(0 if ids else "no available iPhone simulator")')"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
           echo "Using simulator $ID"
       - name: Unit tests
@@ -71,6 +74,8 @@ jobs:
             CODE_SIGN_IDENTITY=""
       - name: Unsigned IPA
         run: bash scripts/build-unsigned-ipa.sh
+      - name: App and widget app-group entitlements
+        run: python3 scripts/check_ipa_entitlements.py build/FuentesArchive-unsigned.ipa
       - name: Built Info.plist background identifiers
         run: |
           set -euo pipefail
@@ -123,12 +128,14 @@ jobs:
           if (v["version"], v["buildVersion"]) != (sys.argv[1], sys.argv[2]):
               sys.exit(f"sidestore/apps.json top entry {v['version']} ({v['buildVersion']}) does not match IPA {sys.argv[1]} ({sys.argv[2]}); bump both")
           PY
-          # Versioned release (replaced if the same version is rebuilt)
-          gh release delete "$TAG" --yes --cleanup-tag || true
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Skipping publish."
+            exit 0
+          fi
+          # Create the new release before moving the rolling alias.
           gh release create "$TAG" --target "${GITHUB_SHA}" --title "Fuentes Archive $VER ($BUILD)" \
             --notes "Unsigned build from ${GITHUB_SHA}. Install via the SideStore source: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/source/apps.json" \
             --latest "$IPA"
-          # Rolling alias kept for direct links
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest --target "${GITHUB_SHA}" --title "Latest unsigned IPA" \
             --notes "Alias of $TAG." --latest=false "$IPA"
@@ -141,3 +148,54 @@ jobs:
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
           git add . && git commit -qm "SideStore source for $TAG"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" source
+
+  widget:
+    name: Simulator widget snapshot
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          matches=(/Applications/Xcode_26*.app)
+          if [ ${#matches[@]} -gt 0 ]; then
+            selected="$(printf '%s\n' "${matches[@]}" | sort | tail -1)"
+            sudo xcode-select -s "$selected"
+          fi
+      - name: Select a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          ID="$(python3 -c 'import json,subprocess; data=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]));
+ids=[d["udid"] for ds in data.get("devices",{}).values() for d in ds if d.get("isAvailable") and "iPhone" in d.get("name","")];
+print(ids[0] if ids else "");
+raise SystemExit(0 if ids else "no available iPhone simulator")')"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+      - name: Build, install, and read the shared snapshot
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project FuentesArchive.xcodeproj \
+            -scheme FuentesArchive \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
+            -derivedDataPath build/WidgetDerived \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="-" \
+            build
+          APP="$(find build/WidgetDerived/Build/Products -type d -name 'FuentesArchive.app' | head -n 1)"
+          test -d "$APP/PlugIns/FuentesArchiveWidgets.appex"
+          xcrun simctl boot "${{ steps.sim.outputs.id }}" || true
+          xcrun simctl install "${{ steps.sim.outputs.id }}" "$APP"
+          xcrun simctl launch "${{ steps.sim.outputs.id }}" com.local.fuentesarchive -widgetSnapshotSelfTest || true
+          CONTAINER="$(xcrun simctl get_app_container "${{ steps.sim.outputs.id }}" com.local.fuentesarchive data)"
+          RESULT="$CONTAINER/Documents/widget-self-test.txt"
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if [ -f "$RESULT" ]; then break; fi
+            sleep 1
+          done
+          echo "Self-test result:"
+          cat "$RESULT"
+          grep -q '^pass$' "$RESULT"

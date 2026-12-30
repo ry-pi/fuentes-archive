@@ -113,6 +113,15 @@ struct SyncBackupSettings: View {
     @State private var confirmImport = false
     @State private var importError: String?
 
+    private var importMessage: String {
+        let base = "Media files stay on this iPhone. Merge keeps videos already here. Replace swaps the list. Both replace every setting with the backup."
+        guard let pendingImport else { return base }
+        let mergeCount = model.missingRedownloadCount(pendingImport, replace: false)
+        let replaceCount = model.missingRedownloadCount(pendingImport, replace: true)
+        if mergeCount == 0 && replaceCount == 0 { return base }
+        return base + " Merge will re-download \(mergeCount). Replace will re-download \(replaceCount)."
+    }
+
     var body: some View {
         Form {
             Section {
@@ -163,7 +172,7 @@ struct SyncBackupSettings: View {
             }
             Button("Cancel", role: .cancel) { pendingImport = nil }
         } message: {
-            Text("Media files stay on this iPhone. Merge keeps videos already here. Replace swaps the list and settings.")
+            Text(importMessage)
         }
         .alert("Could not import", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK", role: .cancel) { importError = nil }

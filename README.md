@@ -4,7 +4,7 @@ iOS app that saves public uploads and streams from Nicholas J. Fuentes into the 
 
 | | |
 | --- | --- |
-| Version in this tree | 1.10.13 (24) |
+| Version in this tree | 1.10.14 (25) |
 | Bundle id | `com.local.fuentesarchive` |
 | Widget | `com.local.fuentesarchive.widgets` |
 | Channel | https://rumble.com/c/nickjfuentes/videos and https://rumble.com/c/nickjfuentes/livestreams |
