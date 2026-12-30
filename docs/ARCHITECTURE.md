@@ -1,6 +1,6 @@
 # Architecture
 
-Fuentes Archive is one iOS app plus a widget extension. There is no server. The phone scrapes the Nicholas J. Fuentes Rumble Videos tab, stores metadata in a JSON file, and downloads media into the app Documents directory.
+Fuentes Archive is one iOS app plus a widget extension. There is no server. The phone scrapes the Nicholas J. Fuentes Rumble Videos tab and livestreams tab, stores metadata in a JSON file, and downloads media into the app Documents directory.
 
 Current release in the tree: marketing version **1.10.13**, build **24** (`scripts/gen_xcodeproj.py`). A downloaded `VideoRecord` stores optional `savedQuality` (height, label, source, container, bitrate, file size, download date) and `watched` for completed status. Old library JSON omits both and still decodes. Settings stores `completedHidden` plus per-tab `completedOnVideos`, `completedOnDownloads`, and `completedOnPlayer`; missing keys default to showing the checkmark on every tab. Bundle id `com.local.fuentesarchive`. Widget bundle id `com.local.fuentesarchive.widgets`. Deployment target iOS 17. Swift concurrency checking stays `minimal` so the unsigned IPA job is not blocked by actor isolation on `DownloadManager` and `LibraryStore`.
 
@@ -39,15 +39,15 @@ Widget extension reads ArchiveSnapshot only
 
 ## Tabs
 
-`RootView` is a `TabView` with four sections (`ArchiveSection`): Videos, Downloads, Player, Settings. Compact inline titles. Search sits under the title on Videos, Downloads, and Player. The header text is `Synced: <date>` or `Synced: not yet` (`ArchiveViews.swift`).
+`RootView` is a `TabView` with four sections (`ArchiveSection`): Fuentes, Downloads, Player, Settings. Compact inline titles. Search sits under the title on Fuentes, Downloads, and Player. The Fuentes header text is `Synced: <date>` or `Synced: not yet` (`ArchiveViews.swift`). While a video was left playing, a button in the top-left of `RootView` opens that player again.
 
 Theme is red-accent dark greys (`Theme.gold` is `Color(red: 0.86, green: 0.16, blue: 0.20)`), with Light / Dark / OLED. OLED backgrounds are black. Dark uses iOS greys. Default appearance is dark.
 
 ## What the app will not download by itself
 
-Automatic sync reads only `https://rumble.com/c/nickjfuentes/videos`. Shorts, livestreams, and the All tab are not part of that sync. The debug Rumble sample may walk Live and Shorts. A pasted link can be any public Rumble video or a YouTube watch, youtu.be, or Shorts URL.
+Automatic sync reads `https://rumble.com/c/nickjfuentes/videos` and then `https://rumble.com/c/nickjfuentes/livestreams`. Shorts and the All tab are not part of that sync. The debug Rumble sample may walk Live and Shorts. A pasted link can be any public Rumble video or a YouTube watch, youtu.be, or Shorts URL. The add-link button is on Downloads.
 
-The first successful sync is a baseline: videos already on the channel are listed and not queued. Later syncs stop when a page is entirely known ids and queue the new public videos in that span.
+The first successful sync is a baseline: items already on the channel are listed and not queued. Later syncs queue a new public video only when `autoDownloadVideos` is on, and a new finished stream only when `autoDownloadStreams` is on. Both default to off. A livestreams fetch failure is logged and does not fail the Videos sync.
 
 ## External packages
 

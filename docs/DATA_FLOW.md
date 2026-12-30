@@ -5,9 +5,9 @@
 1. `AppModel.performSync` fetches `Channel.videosPage` (`https://rumble.com/c/nickjfuentes/videos`), then `Channel.livePage`. A streams failure is logged and does not set `lastError`.
 2. `ListingParser.parse` builds `ListedVideo` rows. A Cloudflare interstitial sets `challenged` and does not wipe the library.
 3. `upsert` updates titles and metadata in `LibraryStore` without clearing `watched`, playback position, or an in-progress download.
-4. `AutoQueue.plan` decides which new ids to queue. The first success sets `baselineReady` and does not download the historical catalog.
+4. `AutoQueue.plan` decides which new video ids to queue, and only when `autoDownloadVideos` is on. Stream ids are queued only when `autoDownloadStreams` is on. The first success sets `baselineReady` and does not download the historical catalog.
 5. `pump` starts up to `maxConcurrent` downloads when Wi-Fi allows (or when Wi-Fi-only is off).
-6. `lastSync` updates only after a successful pass. The Videos header reads that date as `Synced:`.
+6. `lastSync` updates only after a successful Videos pass. The Fuentes header reads that date as `Synced:`.
 
 ## Rumble download
 
@@ -32,7 +32,7 @@ Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments canc
 
 ## Playback
 
-1. `ArchivePlayer` builds a `PlayingItem` on the file URL.
+1. `ArchivePlayer` adopts the `PlayingItem` held by `PlaybackCenter` for that file. The chevron dismisses the player and leaves audio running. Close stops it.
 2. `PlayerLayerView`’s backing layer is an `AVPlayerLayer`. `layoutSubviews` sets the layer frame to the view bounds. The host asks for at least 220 points of height.
 3. `VideoPresentation.enableTracks` runs on open, when the item is ready, when the scene becomes active, when Picture in Picture asks to restore the UI, and when playback resumes. Background audio is unchanged: the player policy stays `.continuesIfPossible` while that setting is on.
 4. Leaving the app with background audio off pauses and deactivates the audio session (`setBackgroundHold`). Coming back reactivates it and re-enables video tracks.
@@ -49,4 +49,4 @@ Pause of a single file writes `Partial/<id>/resume.data`. Pause of segments canc
 
 ## Backup
 
-`ArchiveTransfer.exportData` writes schema 1: settings (including appearance and playback), `lastSync`, watermark, known and ignored ids, log, and `VideoRecord`s. Import is merge or replace. Merge keeps a local `watched` flag if either side has it, and keeps the larger `playbackSeconds`. Replace uses the file as the source of truth after `imported` drops missing media.
+`ArchiveTransfer.exportData` writes schema 1: settings (including appearance and playback), `lastSync`, watermark, known and ignored ids, log, and `VideoRecord`s. Import is merge or replace. Merge keeps a local `watched` flag if either side has it, and keeps the larger `playbackSeconds`. Replace uses the file as the source of truth after `imported` drops missing media. After either mode, `restoreMissingDownloads` queues each backup row that was downloaded, or that has `savedQuality`, when the file is not on disk. Details are in `docs/DOWNLOADS.md`.

@@ -10,8 +10,8 @@ Paths are relative to the repo root. Line numbers drift; names below are the sta
 ## Model and persistence
 
 - `FuentesArchive/Model/Library.swift`
-  - `Settings` — wifi-only (default true), quality, appearance, playback, auto-download limits, storage cap.
-  - `VideoRecord` — one catalog row. `watched` defaults false via `decodeIfPresent`. `playbackSeconds` is the resume point. `manuallyAdded` opts a pasted link out of sync cleanup.
+  - `Settings` — every key and default is in `docs/SETTINGS.md`. `autoDownloadVideos` and `autoDownloadStreams` default false.
+  - `VideoRecord` — one catalog row. `watched` defaults false via `decodeIfPresent`. `playbackSeconds` is the resume point. `manuallyAdded` opts a pasted link out of sync cleanup. `queuedAt` is the Downloads sort key. `isStream` marks a livestreams-tab row. `FuentesFeed.shows` hides a manual download that is not from Fuentes.
   - `LibraryStore` — `Application Support/FuentesArchive/library.json`. `update` holds a lock while it mutates state and encodes JSON, then writes the file and calls `onChange` on the main thread.
   - `ArchiveTransfer` — schema **1** export/import. Media files are not in the JSON. Missing files clear `relativePath` and quality when the row is not an in-progress partial.
   - `WatchMark` — watched when playback finishes or the playhead is within 120 seconds of the end. The flag is not cleared by playback.
@@ -46,13 +46,14 @@ Paths are relative to the repo root. Line numbers drift; names below are the sta
   - `PlaybackSession` — `AVAudioSession` category `.playback`, mode `.moviePlayback` or `.default` for audio-only.
   - `VideoPresentation.enableTracks` — sets `isEnabled = true` on non-audio `AVPlayerItemTrack`s.
   - `PlayingItem` — `AVPlayer`, background policy `.continuesIfPossible` when Settings background audio is on (the default).
+  - `PlaybackCenter` — keeps the current `PlayingItem` after the player is dismissed with the background button, and publishes whether the top-left return button should show.
   - `PiPController` — `AVPictureInPictureController` on the player layer.
   - `NowPlayingController` — lock-screen title, artwork, skip, scrub.
-- `FuentesArchive/Views/PlayerTab.swift` — `PlayerLayerHost` / `PlayerLayerView` (`layerClass` is `AVPlayerLayer`). Video UI re-enables tracks on open, foreground, and PiP restore.
+- `FuentesArchive/Views/PlayerTab.swift` — list or grid (`playerGrid`), `PlayerLayerHost` / `PlayerLayerView` (`layerClass` is `AVPlayerLayer`). Video UI re-enables tracks on open, foreground, and PiP restore. The chevron leaves the player without stopping audio.
 
 ## UI
 
-- `FuentesArchive/Views/ArchiveViews.swift` — Videos, Downloads, Settings root, add-link sheet, theme colors.
+- `FuentesArchive/Views/ArchiveViews.swift` — Fuentes tab, Downloads (including the add-link button), Settings root, add-link sheet, theme colors, background playback button.
 - `FuentesArchive/Views/SettingsPages.swift` — Appearance, Playback, Library, Sync & Backup, Debug subpages. Downloads and schedule controls live in `ArchiveViews.swift` (`AutoDownloadSettings`).
 - Settings root is one inset-grouped section of six links, then a separate destructive group: Restore hidden videos, Delete all saved files. Both use confirmation alerts.
 

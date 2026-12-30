@@ -29,7 +29,7 @@ SideStore 0.7 rejects the older array form of `appPermissions`. `entitlements` l
 
 `https://github.com/ry-pi/fuentes-archive/releases/download/v<version>-<build>/FuentesArchive-unsigned.ipa`
 
-Older `versions` entries still point at `.../releases/latest/download/...`. `scripts/publish_source.py` rewrites each entry to the versioned URL when that GitHub release exists, and drops entries that have no release.
+The committed `versions` entries use that versioned URL. `scripts/publish_source.py` rewrites a `/releases/latest/download/` URL when one is present and that GitHub release exists, and drops entries that have no release.
 
 ## CI: Unsigned IPA
 
