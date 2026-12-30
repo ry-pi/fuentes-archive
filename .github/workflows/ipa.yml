@@ -57,10 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           xcrun simctl list devices available
-          ID="$(python3 -c 'import json,subprocess; data=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]));
-ids=[d["udid"] for ds in data.get("devices",{}).values() for d in ds if d.get("isAvailable") and "iPhone" in d.get("name","")];
-print(ids[0] if ids else "");
-raise SystemExit(0 if ids else "no available iPhone simulator")')"
+          ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); ids=[x["udid"] for v in d.get("devices",{}).values() for x in v if x.get("isAvailable") and "iPhone" in x.get("name","")]; print(ids[0]) if ids else sys.exit("no available iPhone simulator")')"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
           echo "Using simulator $ID"
       - name: Unit tests
@@ -167,10 +164,7 @@ raise SystemExit(0 if ids else "no available iPhone simulator")')"
         id: sim
         run: |
           set -euo pipefail
-          ID="$(python3 -c 'import json,subprocess; data=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]));
-ids=[d["udid"] for ds in data.get("devices",{}).values() for d in ds if d.get("isAvailable") and "iPhone" in d.get("name","")];
-print(ids[0] if ids else "");
-raise SystemExit(0 if ids else "no available iPhone simulator")')"
+          ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); ids=[x["udid"] for v in d.get("devices",{}).values() for x in v if x.get("isAvailable") and "iPhone" in x.get("name","")]; print(ids[0]) if ids else sys.exit("no available iPhone simulator")')"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
       - name: Build, install, and read the shared snapshot
         run: |
